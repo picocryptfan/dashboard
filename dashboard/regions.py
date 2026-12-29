@@ -34,6 +34,14 @@ CANADA = {
 LAND = "https://github.com/picocryptfan/dashboard/releases/download/maps-canada-2026-12"
 LAND_FILES = {"crown": (17507464, "ca22c5bc1b988413b5215347a50fc43109c1649b2f573ea0da4f03e31f8e30ae"),
               "trails": (2295108, "545c8bde858d190e7c0e41d74a7a19d0fa1b41aabcb08fc011257b3ee04823a8")}
+# places of all Canada, made from the open data of the government, OurAirports and OpenStreetMap
+SITES = "https://github.com/picocryptfan/dashboard/releases/download/places-canada-2026-12"
+SITES_FILES = {"airports": (342876, "666964b95d5416f4c053c66a83ba7397ac59993d609c1f209b391e7e7aa169a9"),
+               "harbours": (236984, "fdb3595e12e614797e6592b8fbd5b87a28bdafba2e8cb6453ccf991bf56998fa"),
+               "protected": (11587588, "67383ffe41e7ff1be8e783f9f9827aab88c9062e97b912487dec20484cc37cf4")}
+RADIO = "https://github.com/picocryptfan/dashboard/releases/download/radio-canada-2026-12"
+RADIO_FILES = {"radio": (11906876, "99d611a29ba909c95d10cc111d2b7623f6f2b72631acf50ea318fa465b873941")}
+OPEN = {"land": (LAND, LAND_FILES), "sites": (SITES, SITES_FILES), "licences": (RADIO, RADIO_FILES)}            # one download for the whole country each
 SHEETS = {"Alberta": 1007, "British Columbia": 1652, "Manitoba": 1168, "New Brunswick": 147, "Newfoundland and Labrador": 1201, "Northwest Territories": 3393, "Nova Scotia": 164, "Nunavut": 9160, "Ontario": 1809,
           "Prince Edward Island": 36, "Quebec": 2824, "Saskatchewan": 874, "Yukon": 1315}               # topographic sheets of 5.1 MB, counted in the government's index on 26 December 2026
 
@@ -97,7 +105,7 @@ MORE = [
     ("Elevation", "", "Terrain Tiles, AWS", "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/8/75/90.png", "The whole world"),
     ("Elevation, 30 m", "", "Copernicus DEM", "https://copernicus-dem-30m.s3.amazonaws.com/?list-type=2&max-keys=1", "The whole world, GeoTIFF"),
     ("Place names", "", "GeoNames", "https://download.geonames.org/export/dump/countryInfo.txt", "CC BY 4.0"),
-    ("Airports", "", "OurAirports", "https://davidmegginson.github.io/ourairports-data/airports.csv", "The whole world; already on this device"),
+    ("Airports", "", "OurAirports", "https://davidmegginson.github.io/ourairports-data/airports.csv", "The whole world; those of Canada are under its provinces"),
     ("Buoys and lights", "", "OpenSeaMap", "https://tiles.openseamap.org/seamark/10/540/330.png", "The whole world"),
     ("Satellite picture, 10 m", "", "EOX Sentinel-2 cloudless", "https://tiles.maps.eox.at/wmts/1.0.0/WMTSCapabilities.xml", "The whole world; Layers, Satellite"),
     ("Weather forecast", "", "Open-Meteo", "https://api.open-meteo.com/v1/forecast?latitude=48.8&longitude=2.3&current=temperature_2m", "The whole world"),

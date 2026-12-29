@@ -175,7 +175,8 @@ for name in regions.LAND_FILES:
     d.executescript("CREATE TABLE meta(key TEXT, value TEXT); INSERT INTO meta VALUES ('title', 'made up');")
     d.close()
     files[name] = lzma.compress(open(p, "rb").read())
-was, regions.LAND_FILES = regions.LAND_FILES, {n: (len(b), hashlib.sha256(b).hexdigest()) for n, b in files.items()}
+was = dict(regions.LAND_FILES)
+regions.LAND_FILES.update({n: (len(b), hashlib.sha256(b).hexdigest()) for n, b in files.items()})
 ontario = regions.region("Ontario")
 for wrong in (files["trails"][:-1] + b"x", files["trails"][:200], files["trails"] + b"more"):
     packs.ask = lambda url, *_a, w=wrong: io.BytesIO(files["crown"] if "/crown." in url else w)
@@ -185,7 +186,7 @@ for wrong in (files["trails"][:-1] + b"x", files["trails"][:200], files["trails"
     except ValueError as e:
         ok(f"damaged: {e}", "Try again" in str(e) and not packs.have(ontario, "land") and not os.path.exists(f"{packs.LAYERS}/trails.sqlite"))
 import layers  # noqa: E402
-ok("layers that aren't here", all(map(layers.missing, ("atv", "snow", "airports", "hunting"))) and not layers.missing("aprs") and "Crown land" in layers.get_it("atv") and not layers.offered("airports") and layers.offered("bathymetry"))
+ok("layers that aren't here", all(map(layers.missing, ("atv", "snow", "airports", "hunting"))) and not layers.missing("aprs") and "Crown land" in layers.get_it("atv") and layers.offered("airports") and "Airports, harbours" in layers.get_it("airports") and "Licensed" in layers.get_it("radio") and not layers.offered("hunting") and layers.offered("bathymetry"))
 packs.ask = lambda url, *_a: io.BytesIO(files["crown" if "/crown." in url else "trails"])
 ok("land", "all of Canada" in packs.get("Ontario", "land") and packs.have(regions.region("Yukon"), "land") and not packs.have(regions.region("Maine"), "land"))
 ok("layers that are here", not any(map(layers.missing, ("atv", "snow", "crown"))) and layers.missing("airports") and not layers.get_it("atv"))
@@ -197,7 +198,26 @@ gi.require_version("Gtk", "4.0")
 import cm_setup  # noqa: E402
 for f in files:
     os.unlink(f"{packs.LAYERS}/{f}.sqlite")
-packs.ask, regions.LAND_FILES = real, was
+regions.LAND_FILES.update(was)
+# the places: the same way, from their own release, and each kind for itself
+kept = {k: dict(v[1]) for k, v in regions.OPEN.items()}
+for name in ("airports", "harbours", "protected", "radio"):
+    files[name] = lzma.compress(open(__file__, "rb").read() + name.encode())
+    regions.SITES_FILES[name] = regions.RADIO_FILES[name] = len(files[name]), hashlib.sha256(files[name]).hexdigest()
+del regions.SITES_FILES["radio"], regions.RADIO_FILES["airports"], regions.RADIO_FILES["harbours"], regions.RADIO_FILES["protected"]
+asked = []
+packs.ask = lambda url, *_a: (asked.append(url), io.BytesIO(files[url.rsplit("/", 1)[1].split(".")[0]]))[1]
+ok("places", "all of Canada" in packs.get("Ontario", "sites") and packs.have(ontario, "sites") and not packs.have(ontario, "licences") and len(asked) == 3 and all(u.startswith(regions.SITES + "/") for u in asked))
+ok("radio stations", "Licensed radio stations" in packs.get("Ontario", "licences") and packs.have(regions.region("Nunavut"), "licences") and not packs.have(regions.region("Maine"), "sites") and len(asked) == 4)
+ok("four layers are there", not any(map(layers.missing, ("airports", "harbours", "protected", "radio"))) and open(f"{packs.LAYERS}/radio.sqlite", "rb").read().endswith(b"radio"))
+for f in ("airports", "harbours", "protected", "radio"):
+    os.unlink(f"{packs.LAYERS}/{f}.sqlite")
+for k, v in kept.items():
+    regions.OPEN[k][1].clear()
+    regions.OPEN[k][1].update(v)
+for k, (release, all_) in regions.OPEN.items():
+    ok(f"{k}: sizes and fingerprints", release.startswith("https://github.com/picocryptfan/dashboard/releases/download/") and all(n > 100_000 and len(d) == 64 for n, d in all_.values()))
+packs.ask = real
 row = next(x for x in cm_setup.bundle(["Ontario", "Manitoba", "Maine"]) if x[0] == "land")
 ok(f"set-up counts it once: {row}", row[1] == sum(n for n, _ in was.values()) and row[3] and row[4] == ["Ontario", "Manitoba"])
 for g in regions.groups().values():

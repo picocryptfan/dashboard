@@ -66,6 +66,10 @@ def key(n, wait=0.5):               # eight keys: close, start, previous, back, 
 time.sleep(0.4)
 ask("screenshot-to-file", f"{D}/keys.png", "window")
 key(4)
+for _ in range(30):                         # on a busy processor the first touch takes longer
+    if get("pause") is True:
+        break
+    time.sleep(0.1)
 assert get("pause") is True, "pause"
 at = get("time-pos")
 key(5)

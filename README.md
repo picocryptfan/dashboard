@@ -57,7 +57,8 @@ the screen there but doesn't switch it off, because a touch wouldn't wake it aga
 4. **What else.** Books in your language, companion programs, your town for the weather.
 
 **What there is.** For Canada and the United States everything: streets, house numbers, businesses, topographic maps, nautical charts, depths, elevation.
-For Canada also Crown land and the trails for quads and snowmobiles, all provinces in one small file, as far as they give out open data.
+For Canada also Crown land and the trails for quads and snowmobiles, airports, harbours, marinas and boat launches, parks and protected areas, and the licensed radio
+stations: small files for all provinces at once, as far as there is open data. Licences of private persons are in it without the name.
 For Europe it depends on the country. Each region has a page that says what can be downloaded, what wasn't found, and where to look for it.
 The topographic maps of Finland and Denmark are free, but their offices want you to get a key of your own; there is a place for it.
 **Your own maps** come in there too, from a file or from an address: MBTiles, GeoTIFF, KAP, GPX, KML, GeoJSON, CSV with addresses, ZIP, or a map server.

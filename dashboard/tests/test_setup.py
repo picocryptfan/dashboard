@@ -15,7 +15,7 @@ import packs  # noqa: E402
 import regions  # noqa: E402
 
 rows = cm_setup.bundle(["Ontario", "Maine"])
-assert [r[0] for r in rows] == list(cm_setup.ORDER) and all(r[4] == (["Ontario"] if r[0] == "land" else ["Ontario", "Maine"]) for r in rows), rows
+assert [r[0] for r in rows] == list(cm_setup.ORDER) and all(r[4] == (["Ontario"] if r[0] in regions.OPEN else ["Ontario", "Maine"]) for r in rows), rows
 assert not cm_setup.bundle(["Alberta"])[-1][0] == "charts" and "charts" not in [r[0] for r in cm_setup.bundle(["Alberta"])]
 for limit in (0, 1e8, 2e9, 2e10, 1e12):
     fits = cm_setup.fitting(rows, limit)

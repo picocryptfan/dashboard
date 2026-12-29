@@ -15,13 +15,14 @@ from cm_regions import SCOUT
 from page_downloads import gb
 from ui import L, button, clear, hbox, toggle_group, vbox
 
-ORDER = ("streets", "addresses", "businesses", "elevation", "charts", "depths", "land", "topo")         # what matters most first, when not everything fits
+ORDER = ("streets", "addresses", "businesses", "elevation", "charts", "depths", "sites", "land", "licences", "topo")         # what matters most first, when not everything fits
 GUESS = {"streets": 6e8, "addresses": 8e7, "businesses": 3e7, "charts": 1e9}            # for one region, where nobody tells the size beforehand
 KEEP = 5e9                      # stays free on the disk
 MOST_REGIONS = 8
 WHAT = {"streets": "Roads, search and directions without internet", "addresses": "To find a house by its number", "businesses": "Gas, food, shops, services", "elevation": "Hills, contours and profiles",
         "charts": "For the water", "depths": "Figures on the water, where there are no charts", "topo": "Official sheets, for walking and trails",
-        "land": "Public land, and trails for quads and snowmobiles"}
+        "land": "Public land, and trails for quads and snowmobiles",
+        "sites": "Marinas and boat launches too", "licences": "Radio towers and their frequencies"}
 
 
 def bundle(names):
@@ -31,7 +32,7 @@ def bundle(names):
     for kind in ORDER:
         want = [(r, o[kind]) for r, o in all_ if kind in o and (o[kind][4] or kind == "streets") and not packs.have(r, kind)]
         if want:
-            out.append((kind, sum(o[3] or GUESS.get(kind, 5e8) for _r, o in (want[:1] if kind == "land" else want)), any(o[3] is None for _r, o in want), want[0][1][4], [r["name"] for r, _o in want]))
+            out.append((kind, sum(o[3] or GUESS.get(kind, 5e8) for _r, o in (want[:1] if kind in regions.OPEN else want)), any(o[3] is None for _r, o in want), want[0][1][4], [r["name"] for r, _o in want]))
     return out
 
 

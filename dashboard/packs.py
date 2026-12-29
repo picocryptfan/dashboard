@@ -41,7 +41,8 @@ CACHE = f"{HOME}/.cache/gridsquare"
 STATUS, QUEUE, CHECKED = f"{CACHE}/packs.status", f"{CACHE}/packs-queue.json", f"{CACHE}/packs-check.json"
 CHARTS, ADDRESSES, GPX, LAYERS = f"{HOME}/Charts/Packs", f"{HOME}/Maps/addresses", f"{HOME}/Tracks", f"{HOME}/Maps/layers"
 SIZES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "regions-sizes.json")
-KINDS = {"streets": "Street map, search, routes", "addresses": "House numbers", "businesses": "Businesses", "topo": "Topographic map", "charts": "Nautical charts", "depths": "Sea depths", "elevation": "Elevation", "land": "Crown land and trails"}
+KINDS = {"streets": "Street map, search, routes", "addresses": "House numbers", "businesses": "Businesses", "topo": "Topographic map", "charts": "Nautical charts", "depths": "Sea depths", "elevation": "Elevation", "land": "Crown land and trails",
+         "sites": "Airports, harbours, parks", "licences": "Licensed radio stations"}
 MOST_TILES, MOST_FILE = 60_000, 20_000_000_000
 PNG, JPEG = b"\x89PNG", b"\xff\xd8\xff"
 NO_KEY = "the server doesn't accept the key any more. Open the region and tap Key"
@@ -141,7 +142,8 @@ def offers(r):
             out.append(("depths", "NOAA" if r["group"] == "United States" else "EMODnet", "A figure every 90 m" if r["group"] == "United States" else "A figure every 115 m", (int(n + 1) - int(s)) * (int(e + 1) - int(w)) * 700_000, True))
     out.append(("elevation", "Terrain Tiles", "Hills, contours, profiles", tiles(r["box"], 5, 11) * 60_000, True))
     if r["group"] == "Canada":
-        out.append(("land", "Open data", "Quads and snowmobiles, all of Canada at once", sum(n for n, _ in regions.LAND_FILES.values()), True))
+        for kind, what in (("land", "Quads and snowmobiles, all of Canada"), ("sites", "Marinas and boat launches too, all of Canada"), ("licences", "Towers and their frequencies, all of Canada")):
+            out.append((kind, "Open data", what, sum(n for n, _ in regions.OPEN[kind][1].values()), True))
     return out
 
 
@@ -187,8 +189,8 @@ def have(r, kind):
         return bool(glob.glob(f"{HOME}/Maps/places/region-*_{'_'.join(f'{v:g}' for v in west_first(r['box']))}.parquet"))
     if kind == "depths":
         return os.path.exists(f"{HOME}/Maps/depths/{slug(r['name'])}.db")
-    if kind == "land":
-        return r["group"] == "Canada" and all(os.path.exists(f"{LAYERS}/{f}.sqlite") for f in regions.LAND_FILES)
+    if kind in regions.OPEN:
+        return r["group"] == "Canada" and all(os.path.exists(f"{LAYERS}/{f}.sqlite") for f in regions.OPEN[kind][1])
     if kind == "elevation":
         s, w, n, e = r["box"]
         return os.path.exists(f"{HOME}/Maps/terrain/terrarium/11/{tile_x((w + e) / 2, 11)}/{tile_y((s + n) / 2, 11)}.png")
@@ -394,9 +396,9 @@ def get(name, kind, say=say):
         say(f"{title}: downloading")
         subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "dem_fetch.py"), *map(str, r["box"]), "5", "11"], check=True, env={**os.environ, "DEM_STATUS": STATUS})
         return f"{title}: saved"
-    if kind == "land":
-        get_land(title)
-        return "Crown land and trails: saved for all of Canada"
+    if kind in regions.OPEN:
+        get_open(title, kind)
+        return f"{KINDS[kind]}: saved for all of Canada"
     if r["group"] == "Canada":                  # their own programs get these, at the pace the government's servers want
         mapareas.choose(name, kind)
         subprocess.run(["systemctl", "--user", "restart", {"topo": "topo-sheets.service", "charts": "chart-fetch.service"}[kind]], check=True, timeout=60)
@@ -420,15 +422,16 @@ def get(name, kind, say=say):
     return get_tiles(regions.EMODNET, title, r["box"], 5, min(10, deepest(r["box"], MOST_TILES)), "chart", "EMODnet Bathymetry. Depths, no navigation chart", path)
 
 
-def get_land(title):
-    """Crown land and motor trails: only the very files that were checked are taken, and one that is here already stays."""
+def get_open(title, kind):
+    """Crown land and motor trails, or the places: only the very files that were checked are taken, and one that is here already stays."""
     os.makedirs(LAYERS, exist_ok=True)
-    for name, (size, digest) in regions.LAND_FILES.items():
+    release, files = regions.OPEN[kind]
+    for name, (size, digest) in files.items():
         path = f"{LAYERS}/{name}.sqlite"
         if os.path.exists(path):
             continue
         say(f"{title}: downloading")
-        with ask(f"{regions.LAND}/{name}.sqlite.xz", 60) as a:
+        with ask(f"{release}/{name}.sqlite.xz", 60) as a:
             packed = a.read(size + 1)
         if len(packed) != size or hashlib.sha256(packed).hexdigest() != digest:
             raise ValueError("the file didn't arrive as it should. Try again")
@@ -857,6 +860,7 @@ def everything():
     n = {"US": (10, 310, 380), "AT": (10, 558, 355), "BE": (10, 524, 343), "CH": (10, 533, 358), "CZ": (10, 553, 347), "DE": (10, 537, 335), "ES": (10, 501, 386), "FR": (10, 518, 352), "NL": (10, 526, 337), "NO": (10, 543, 297)}
     s.update({t[0]: t[1].format(z=n[c][0], x=n[c][1], y=n[c][2]) for c, t in regions.TOPO.items()})
     s["Crown land and trails"] = f"{regions.LAND}/trails.sqlite.xz"
+    s["Airports, harbours, parks"] = f"{regions.SITES}/harbours.sqlite.xz"
     s["NOAA"] = regions.NOAA.format(bbox="-7830000,5400000,-7810000,5420000", w=256, h=256)
     s["EMODnet"] = regions.EMODNET.format(z=6, x=32, y=21)
     s.update({f"{regions.CHARTS[c][0]}, charts": tile_url(regions.CHARTS[c][1], 10, x, y) for c, x, y in (("NO", 542, 297), ("FI", 583, 296))})

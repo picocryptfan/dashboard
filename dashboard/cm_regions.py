@@ -126,7 +126,10 @@ class RegionsPage(MissingKey):
         else:
             get = L("Everything that can be downloaded here is saved or on its way", "sm", wrap=False)
         self.rg_body.append(hbox(L(f"{here} of {there} on this device", "num s", wrap=False), L("Big ones wait for the charger. What is saved can be used without internet", "sm", wrap=False, ellipsize=3, hexpand=True), get, spacing=12, margin_top=8))
-        for i, (kind, whose, about, size, can) in enumerate(packs.offers(r)):
+        offers = packs.offers(r)
+        if len(offers) > 8:
+            two.add_css_class("tight-rows")
+        for i, (kind, whose, about, size, can) in enumerate(offers):
             line = f"{whose}. {about}" + (f", about {gb(size)}" if size else "")
             if packs.have(r, kind):
                 end = L("Saved", "num s", wrap=False, width_request=96, xalign=0.5)

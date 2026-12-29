@@ -22,7 +22,7 @@ _CREDITS = (
         ("Nautical charts, shipping lanes, tides", "Canadian Hydrographic Service, Fisheries and Oceans Canada", "Not a replacement for official charts and publications"),
         ("Notices to shipping", "Canadian Coast Guard", ""),
         ("Depths away from the charts", "NOAA, ETOPO 2022", "Public domain"),
-        ("Harbours, fishing areas", "Fisheries and Oceans Canada, and the provinces", OGL),
+        ("Harbours, marinas, fishing areas", "Fisheries and Oceans Canada, and the provinces; OpenStreetMap contributors", OGL + "; ODbL"),
         ("Ship positions from the internet", "Open Waters AIS", ""),
     )),
     ("On land and in the air", (

@@ -97,8 +97,9 @@ def available():
 
 
 # the layers the Downloads page can bring: name on the map: (its file, what to get there)
-FETCHED = {"atv": ("trails", "any province of Canada, Crown land and trails"), "snow": ("trails", "any province of Canada, Crown land and trails"),
-           "crown": ("crown", "any province of Canada, Crown land and trails"), "bathymetry": ("bathymetry", "a region on the coast, Sea depths")}
+_LAND, _SITES = "any province of Canada, Crown land and trails", "any province of Canada, Airports, harbours, parks"
+FETCHED = {"atv": ("trails", _LAND), "snow": ("trails", _LAND), "crown": ("crown", _LAND), "airports": ("airports", _SITES), "harbours": ("harbours", _SITES), "protected": ("protected", _SITES),
+           "radio": ("radio", "any province of Canada, Licensed radio stations"), "bathymetry": ("bathymetry", "a region on the coast, Sea depths")}
 DEPTHS = os.path.expanduser("~/Maps/depths")
 
 
