@@ -3,6 +3,9 @@
 ~/Maps/places/places.db is made by places_build.py from the offline street map's data (OpenStreetMap) and Overture Maps.
 KINDS says for each kind of place what it is called, its icon and colour, from which zoom it is on the map, and what to type for it.
 """
+import csv
+import functools
+import glob
 import math
 import os
 import sqlite3
@@ -38,7 +41,7 @@ KINDS = {
     "electronics": ("Electronics store", "Electronics stores", "shopping_cart", SHOP, 16, "electronics computer phone radio"),
     "shop": ("Shop", "Shops", "shopping_cart", SHOP, 16.5, "shop store"),
     "pharmacy": ("Pharmacy", "Pharmacies", "local_pharmacy", HEALTH, 14.5, "pharmacy drugstore drug medicine"),
-    "hospital": ("Hospital", "Hospitals", "local_hospital", HEALTH, 11, "hospital emergency"),
+    "hospital": ("Hospital", "Hospitals", "local_hospital", HEALTH, 11, "hospital emergency hopital urgence"),
     "clinic": ("Clinic", "Clinics", "local_hospital", HEALTH, 15.5, "clinic doctor walk-in medical"),
     "dentist": ("Dentist", "Dentists", "local_hospital", HEALTH, 16.5, "dentist"),
     "vet": ("Veterinary", "Vets", "pets", HEALTH, 16, "vet veterinary animal"),
@@ -104,6 +107,34 @@ BIG = {"Toronto", "Vancouver", "Calgary", "Edmonton", "Winnipeg", "Regina", "Sas
 def fold(s):
     """Lower case, without accents."""
     return "".join(c for c in unicodedata.normalize("NFKD", (s or "").lower()) if not unicodedata.combining(c))
+
+
+def towns(canada=True):
+    """[(name, "city", "town" or "village", province, state or country, lat, lon)]: those of Canada, which come with the dashboard (tools/make_towns.py), and what was
+    fetched with a region elsewhere (places_fetch.towns)."""
+    own = os.path.join(os.path.dirname(os.path.abspath(__file__)), "towns.csv")
+    for path in ([own] if canada else []) + sorted(glob.glob(os.path.join(os.path.dirname(DB), "towns-*.csv"))):
+        with open(path, encoding="utf8", newline="") as f:
+            yield from ((n, k, p, float(la), float(lo)) for n, k, p, la, lo in csv.reader(f, delimiter=";"))
+
+
+@functools.lru_cache(1)
+def towns_by_square(_stamp):
+    """{(whole degree north, east): [town]}"""
+    out = {}
+    for t in towns():
+        out.setdefault((math.floor(t[3]), math.floor(t[4])), []).append(t)
+    return out
+
+
+def towns_near(lat, lon):
+    """All towns that are less than a degree away."""
+    try:
+        stamp = os.path.getmtime(os.path.dirname(DB))
+    except OSError:
+        stamp = 0
+    squares, y, x = towns_by_square(stamp), math.floor(lat), math.floor(lon)
+    return [t for j in (y - 1, y, y + 1) for i in (x - 1, x, x + 1) for t in squares.get((j, i), ())]
 
 
 def ok():

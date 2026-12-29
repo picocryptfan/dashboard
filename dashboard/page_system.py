@@ -251,6 +251,9 @@ class SystemPage:
         if self.guiding or self.nav.anchor:
             self.show_backup("Not while guiding or on anchor watch.")
             return
+        getattr(self, "cx_unless_busy", lambda then, _w: then())(lambda: self.put_back_now(b), "Go on")          # the safe start has no connected radios
+
+    def put_back_now(self, b):
         self.show_backup("Restoring…", busy=True)
         self.write_state()
         self.nav.save_trip()

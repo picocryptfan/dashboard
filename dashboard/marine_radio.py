@@ -130,6 +130,10 @@ def heading(sentence, zones=ZONES):
     if not words or len(words) > max([9, *(len(plain(z).split()) + 2 for z in zones)]):
         return None
     z = _zone(zones, words)
+    if not (z and z[0]) and f"{words[0]} half" in PARTS:                # "Eastern Lake Ontario", as the forecasts for the Great Lakes say it
+        of = _zone(zones, words[1:])
+        if of and of[0] and len(words) == 1 + of[1]:
+            return of[0], f"{words[0]} half"
     rest = words[z[1]:] if z else words
     p = _part(rest)
     if not z and not p:

@@ -246,11 +246,11 @@ def old_version(v):
 
 
 class Logbook:
-    def __init__(self, app=None):
+    def __init__(self, app=None, path=None):
         self.app = app
         self.lock = threading.Lock()
         self.version, self.on_change = 0, None  # on_change: called after every change, in whatever thread made it
-        self.db = store.open_db(DB)
+        self.db = store.open_db(path or DB)
         self.db.execute(f"CREATE TABLE IF NOT EXISTS qso (id INTEGER PRIMARY KEY, {', '.join(FIELDS)})")
         self.db.execute("CREATE INDEX IF NOT EXISTS qso_ts ON qso(ts)")
         have = {c[1] for c in self.db.execute("PRAGMA table_info(qso)")}
@@ -538,6 +538,18 @@ class Logbook:
     def insist(self, records):
         """A person said that what these records delete was not meant to go: ours become the newer versions, and all else in them is taken in."""
         return self.merge(records, keep=True)
+
+    def rejoin(self, other):
+        """This is the log out of a backup, other the one that was in use until now: what was logged or corrected since the backup stays, and what was deleted
+        since then comes back. Returns how many changed here."""
+        n = self.insist(other.everything())
+        with self.lock:
+            for uid, local in other.db.execute("SELECT uuid, local FROM part WHERE local IS NOT NULL").fetchall():
+                self.db.execute("UPDATE part SET local=? WHERE uuid=? AND local IS NULL", (local, uid))
+            self.db.executemany("INSERT INTO kept SELECT ?1, ?2, ?3 WHERE NOT EXISTS (SELECT 1 FROM kept WHERE uuid=?2 AND version=?3)", other.db.execute("SELECT at, uuid, version FROM kept").fetchall())
+            self._show([e[ID] for e in self._parts()])
+            self.db.commit()
+        return n
 
     def recent(self, limit=200, since=None):
         cols = ["id"] + FIELDS + ["uuid", "rev", "changed", "aka"]

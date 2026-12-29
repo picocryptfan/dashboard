@@ -22,6 +22,7 @@ from look import write
 from mapview import grid_centre
 from page_radio import BAND_RANGE, launchers
 from ui import L, button, clear, hbox, two_taps, vbox
+from upright import Columns
 
 CYCLES = {"FT8": 15, "FT4": 7.5, "JS8": 15, "WSPR": 120, "Q65": 60}
 
@@ -175,14 +176,14 @@ class ChartAmateur:
 
         def cell(width, *parts):
             return vbox(*parts, spacing=0, width_request=width, valign=Gtk.Align.CENTER, cls="cell")
-        head = hbox(cell(330, self.cm_rig_band, hbox(self.cm_rig_hz, self.cm_rig_sub, spacing=8)), cell(170, L("Mode", "lb"), self.cm_ham_mode, self.cm_ham_side),
-                    cell(170, L("Next cycle", "lb"), self.cm_cycle, self.cm_cycle_sub), Gtk.Box(hexpand=True), spacing=0, cls="console-head")
+        keys = hbox(spacing=10, halign=Gtk.Align.END, valign=Gtk.Align.CENTER)
+        head = Columns(hbox(cell(330, self.cm_rig_band, hbox(self.cm_rig_hz, self.cm_rig_sub, spacing=8)), cell(170, L("Mode", "lb"), self.cm_ham_mode, self.cm_ham_side),
+                            cell(170, L("Next cycle", "lb"), self.cm_cycle, self.cm_cycle_sub), Gtk.Box(hexpand=True), spacing=0, cls="console-cells"), keys, spacing=0, css_classes=["console-head"])
         apps = launchers()
         for name, did, _icon in apps[:2]:
             b = button(name, lambda d=did: self.launch(d), "key")
             b.set_valign(Gtk.Align.CENTER)
-            b.set_margin_end(10)
-            head.append(b)
+            keys.append(b)
         grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True, margin_top=8, margin_bottom=8, margin_start=8, margin_end=8)
         pop = Gtk.Popover(child=grid)
         for i, (name, did, icon) in enumerate(apps):
@@ -191,7 +192,7 @@ class ChartAmateur:
             b.connect("clicked", lambda _b, d=did: (pop.popdown(), self.launch(d)))
             grid.attach(b, i % 3, i // 3, 1, 1)
         self.cm_apps = Gtk.MenuButton(popover=pop, label=f"All {len(apps)} programs", css_classes=["key-menu"], valign=Gtk.Align.CENTER, visible=bool(apps))
-        head.append(self.cm_apps)
+        keys.append(self.cm_apps)
         bands = Gtk.Box(homogeneous=True, css_classes=["bands"])
         for name, b in self.band_btns.items():
             css(take(b), "")
@@ -207,7 +208,7 @@ class ChartAmateur:
         foot = hbox(self.cm_heard_sum, self.cm_heard_sub, button("Show on the map", self.cm_spots_map, "key small", "map"), spacing=12, cls="console-bar")
         self.cm_station = vbox(spacing=10, margin_start=20, margin_end=20, margin_top=12, margin_bottom=12)
         self.cm_to_chart = BandHours(172, ["40 m", "30 m", "20 m", "17 m", "15 m", "10 m"])
-        return vbox(head, bands, hbox(vbox(self.cm_decoded, foot, spacing=0, hexpand=True, cls="middle"), column(500, fitted(self.cm_station)), spacing=0, vexpand=True), spacing=0)
+        return vbox(head, bands, Columns(vbox(self.cm_decoded, foot, spacing=0, hexpand=True, cls="middle"), column(500, fitted(self.cm_station)), spacing=0, vexpand=True), spacing=0)
 
     def cm_reach(self, s):
         """(km, bearing) from here to a station."""
@@ -341,7 +342,8 @@ class ChartAmateur:
         self.psk_lbl.set_text("PSK Reporter needs internet and allows one search every 5 minutes. The last result stays.")
         self.psk_entry.set_placeholder_text("Callsign or grid, empty: near me")
         self.psk_entry.set_size_request(250, -1)
-        bar = hbox(self.psk_entry, self.psk_role, self.psk_band, self.psk_mode, self.psk_win, button("Search", self.on_psk, "key main"), spacing=8, cls="console-bar low")
+        bar = Columns(hbox(self.psk_entry, self.psk_role, spacing=8), hbox(self.psk_band, self.psk_mode, self.psk_win, button("Search", self.on_psk, "key main"), spacing=8), spacing=8,
+                      css_classes=["console-bar", "low"])
         self.cm_reports = Table([("Time", 48, "l", "body", lambda r: time.strftime("%H:%M", time.localtime(r["ts"]))), ("dB", 36, "r", "num s", lambda r: db_text(r["snr"])), ("Sent by", 104, "l", "num s", lambda r: r["tx"]),
                                  ("Heard by", 104, "l", "num s", lambda r: r["rx"]), ("In", 0, "l", "body", lambda r: country(r["rx"])), ("Band", 46, "l", "body", lambda r: band_text(radio.band_of(r["freq"]))),
                                  ("Mode", 48, "l", "body", lambda r: r["mode"]), ("Distance", 82, "r", "num s", lambda r: km_text(self.cm_hop(r)[0]))],
@@ -350,7 +352,7 @@ class ChartAmateur:
         foot = hbox(self.psk_lbl, button("Show on the map", super().show_psk, "key small", "map"), spacing=12, cls="console-bar")
         self.psk_lbl.set_hexpand(True)
         self.cm_fill_reports()
-        return vbox(bar, hbox(vbox(self.cm_reports, foot, spacing=0, hexpand=True, cls="middle"), column(400, fitted(self.cm_report)), spacing=0, vexpand=True), spacing=0)
+        return vbox(bar, Columns(vbox(self.cm_reports, foot, spacing=0, hexpand=True, cls="middle"), column(400, fitted(self.cm_report)), spacing=0, vexpand=True), spacing=0)
 
     @staticmethod
     def cm_hop(r):
@@ -399,7 +401,7 @@ class ChartAmateur:
                       self.core_advert, fitted(self.mesh_nodes), spacing=8, hexpand=True)
         talk = block("Mesh messages", fitted(self.mesh_msgs), self.mesh_to, self.mesh_text, button("Send", self.on_mesh_send, "key main"),
                      L("Text without network, through a Meshtastic or MeshCore radio on USB or Wi-Fi, or one of each. MeshCore over Bluetooth: write bluetooth and the radio's PIN, like bluetooth 123456.", "sm"), spacing=8, hexpand=True)
-        return sheet(hbox(aprs, nodes, talk, spacing=32, homogeneous=True, vexpand=True))
+        return sheet(Columns(aprs, nodes, talk, spacing=32, homogeneous=True, vexpand=True))
 
     # ------------------------------------------------------------------ Propagation
     def build_prop_page(self):
@@ -421,7 +423,7 @@ class ChartAmateur:
             css(w, "name")
             facts.append(vbox(L(word, "lb", wrap=False), w, spacing=0))
         right = vbox(block("Sun and magnetic field", facts, self.pr_kp, self.pr_space), block("Here", self.pr_near, self.pr_vhf, spacing=4), spacing=14)
-        return vbox(bar, sheet(hbox(left, column(392, fitted(right)), spacing=32, vexpand=True), vexpand=True), spacing=0)
+        return vbox(bar, sheet(Columns(left, column(392, fitted(right)), spacing=32, vexpand=True), vexpand=True), spacing=0)
 
     def draw_prop_chart(self, _area, cr, w, h):
         self.pr_row_h = paint_hours(cr, w, h, self.pr_day, [b for b, _ in reversed(hf.BANDS)], 26, self.pr_get("band"), numbers=True)
@@ -488,7 +490,7 @@ class ChartAmateur:
         bar = hbox(self.az_reach_pick, self.az_night, self.az_heard, spacing=8)
         right = vbox(hbox(column(292, left), vbox(places, hexpand=True), spacing=24, vexpand=True), bar, spacing=12, width_request=640)
         self.az_map.set_size_request(560, -1)
-        return hbox(self.az_map, right, spacing=20, margin_start=12, margin_end=20, margin_top=12, margin_bottom=12)
+        return Columns(self.az_map, right, spacing=20, heights={0: 620}, margin_start=12, margin_end=20, margin_top=12, margin_bottom=12)
 
     # ------------------------------------------------------------------ Log
     def build_log_page(self):
@@ -521,7 +523,7 @@ class ChartAmateur:
         self.a_park.set_placeholder_text("My park, for example CA-0123")
         pota = block("Parks on the air", self.a_park, self.a_info, hbox(button("Save this park", self.on_export_park, "key"), button("Save whole log", self.on_export_all, "key"), homogeneous=True, spacing=8), spacing=6)
         side = vbox(form, pota, spacing=10, margin_start=20, margin_end=20, margin_top=10, margin_bottom=8)
-        return hbox(vbox(self.cm_log, self.cm_ask, foot, spacing=0, hexpand=True, cls="middle"), column(420, side), spacing=0)
+        return Columns(vbox(self.cm_log, self.cm_ask, foot, spacing=0, hexpand=True, cls="middle"), column(420, side), spacing=0)
 
     def cm_show_contact(self, q):
         if hasattr(self, "cm_ask"):

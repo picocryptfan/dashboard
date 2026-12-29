@@ -140,6 +140,7 @@ class VhfWeather:
         self.vhf_casts, self.vhf_seen, self.vhf_shown = [], None, None     # newest first; what was read; file shown
         self.vhf_issues = []
         self.vhf_proc, self.vhf_playing = [], None
+        self.vhf_feed = None                                               # marine_feed.Listener: a connected radio does it
         self.vhf_btn = button("Listen", self.on_vhf_listen, "pill")
         self.vhf_lbl = L("", "body", hexpand=True)
         older = icon_button("arrow_back", "An earlier broadcast", "pill")
@@ -185,12 +186,14 @@ class VhfWeather:
         changed = self.vhf_load()
         s = store.read_json(f"{FOLDER}/status.json", {})
         live = s.get("state") in ("searching", "listening")
-        busy = live and sdr_jobs.current_job().startswith("marine")         # it may have been stopped or have crashed
+        if self.vhf_feed and self.vhf_feed.over():
+            self.vhf_feed = None
+        busy = live and (bool(self.vhf_feed) or sdr_jobs.current_job().startswith("marine"))        # it may have been stopped or have crashed
         age = time.time() - s.get("ts", 0)
         if s.get("text") and busy == live and age < (600 if s["state"] == "writing" else 86400):
             text = s["text"]
         else:
-            text = ("Plug in the RTL-SDR, HackRF or Malachite and tap Listen. The device finds the Coast Guard's weather broadcast, "
+            text = ("Plug in the RTL-SDR, HackRF or Malachite, or connect a radio, and tap Listen. The device finds the Coast Guard's weather broadcast, "
                     "records it for about 12 minutes and writes down the forecast, all without internet.")
         self.vhf_lbl.set_text(text)
         self.vhf_btn.set_label("Stop" if busy else "Listen")
@@ -247,6 +250,9 @@ class VhfWeather:
 
     # ---------------- buttons
     def on_vhf_listen(self):
+        if self.vhf_btn.get_label() == "Stop" and self.vhf_feed:
+            self.vhf_feed.stop()
+            return
         if self.vhf_btn.get_label() == "Stop":
             self.sdr_change(lambda: subprocess.run([sdr_jobs.SDR_MODE, "off"], capture_output=True, timeout=20))
             return
@@ -254,7 +260,25 @@ class VhfWeather:
         if not dev:
             self.sdr_no_dev(self.vhf_lbl)
             return
+        if dev in radios.connected:
+            self.vhf_from_radio(dev)
+            return
         self.marine_start(dev, lambda ok, msg: self.vhf_lbl.set_text("Starting the receiver…" if ok else f"Couldn't start: {msg}"))
+
+    def vhf_from_radio(self, dev):
+        """A connected radio is tuned, and its sound is written down. It goes back afterwards; its own key stays free."""
+        r = self.cx_radio(dev)
+        mode = r and next((m for m in r.about["modes"] if m.upper() in ("FM", "NFM", "FMN")), None)
+        if not r or "sound" not in r.can or not mode:
+            why = f"{radios.The(dev)} doesn't give its sound to this device." if r and mode else f"{radios.The(dev)} can't receive FM." if r else f"{radios.The(dev)} isn't connected."
+            self.toast(why)
+            self.vhf_lbl.set_text(why)
+            return
+        import marine_feed
+        self.vhf_feed = marine_feed.Listener(r, mode, folder=FOLDER)
+        self.vhf_feed.start()
+        self.vhf_lbl.set_text(f"{radios.The(dev)} is looking for the broadcast…")
+        self.vhf_btn.set_label("Stop")
 
     def marine_start(self, dev, done, minutes=None):
         script = shlex.quote(os.path.join(HERE, "marine_listen.py"))

@@ -12,7 +12,6 @@ import threading
 import urllib.parse
 
 import datalayers
-import layers
 import feeds
 import houses
 import places
@@ -34,14 +33,14 @@ def result(p, here):
             "icon": k[2], "phone": p["phone"], "web": p["web"], "has": p.get("has") or "", "data": None, "km": km_apart(*here, p["lat"], p["lon"])}
 
 
-def kinds_for(text, most=2):
-    """The kinds of places the typed words may mean: "gas", "camp", "coffee"."""
+def kinds_for(text, most=2, whole=False):
+    """The kinds of places the typed words may mean: "gas", "camp", "coffee". whole: only those that are called just that."""
     t = fold(text).strip()
     if len(t) < 3:
         return []
     real = {k: v for k, v in KINDS.items() if v[1]}
     exact = [k for k, v in real.items() if t == fold(v[1]) or t in v[5].split() or t.endswith("s") and t[:-1] in v[5].split()]
-    begins = [k for k, v in real.items() if any((" " + x).find(" " + t) >= 0 for x in (v[5], fold(v[1])))]
+    begins = [] if whole else [k for k, v in real.items() if any((" " + x).find(" " + t) >= 0 for x in (v[5], fold(v[1])))]
     return (exact + [k for k in begins if k not in exact])[:most]
 
 
@@ -57,15 +56,9 @@ def near(kinds, here, limit=30):
 
 def town_at(lat, lon):
     """(name with province, km away) of the town we are in or near, or None. A city reaches further than a village."""
-    box = lat - 0.4, lon - 0.6, lat + 0.4, lon + 0.6
-    towns = layers.query("names", *box, 22, kinds=("city", "town", "vilg"))
-    towns += [t for t in layers.query("names", *box, 22, kinds=("unp",)) if t["name"] in places.MERGED and t["props"].get("province") == "Nova Scotia"]
-    size = {"City": 8, "Town": 3, "Community": 3}
-    best = min(((km_apart(lat, lon, *t["geom"]), t) for t in towns), key=lambda x: x[0] - size.get(x[1]["props"].get("generic"), 0), default=None)
-    if not best:
-        return None
-    prov = best[1]["props"].get("province") or ""
-    return ", ".join(x for x in (best[1]["name"], PROVINCES.get(fold(prov), prov)) if x), best[0]
+    size = {"city": 8, "town": 3}
+    best = min(((km_apart(lat, lon, t[3], t[4]), t) for t in places.towns_near(lat, lon)), key=lambda x: x[0] - (8 if x[1][0] in places.BIG and x[1][1] != "village" else size.get(x[1][1], 0)), default=None)
+    return (", ".join(x for x in (best[1][0], best[1][2]) if x), best[0]) if best and best[0] < 60 else None
 
 
 def regions(text, here, limit=5):
@@ -435,7 +428,8 @@ def find(text, here, limit=7, thorough=False):
             pool += addresses(text, here)
         except (OSError, ValueError) as e:
             err = f"The address search doesn't answer ({e.__class__.__name__}). Is OSM Scout Server running?"
-    pool.sort(key=lambda r: score(t, r))
+    meant = kinds_for(text, whole=True)             # "hospital": no animal hospital before the one for people
+    pool.sort(key=lambda r: score(t, r) - (1.5 if r["type"] in meant else 0))
     out, seen = [], {}
     for r in pool:
         if fits(t, r) > 2 and not (r["type"] in ("code", "address") or thorough):

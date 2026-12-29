@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as top:
 
 r = json.loads(o.rules("my-radio", ["maps.example.org", "bad name", "*", "a.b/.*", "Example.COM"]))
 allowed = [x["trigger"]["url-filter"] for x in r[1:]]
-assert r[0]["action"]["type"] == "block" and len(allowed) == 3, allowed
+assert r[0]["action"]["type"] == "block" and len(allowed) == 4, allowed
 
 
 def ok(url):
@@ -47,4 +47,5 @@ look.use("night")
 assert '"night"' in o.dress() and '"mi ft nm"' in o.dress() and o.COLOURS["night"]["sheet"] in o.dress()
 look.use("cards")
 assert '"day"' in o.dress()
+assert (o.plain(144 * 1024), o.plain(96 * 1024), o.plain(-1), o.plain(1)) == (2 / 3, 1, 1, 3)
 print("own page tests: all passed")

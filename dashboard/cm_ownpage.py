@@ -42,8 +42,9 @@ def inside(root, uri, host):
 
 
 def rules(host, internet):
-    """Everything is blocked but the folder itself and the names that were agreed to, and those only encrypted."""
-    allowed = [f"^radio-page://{re.escape(host)}/"] + [f"^(https|wss)://{re.escape(n.lower())}[:/]" for n in internet if re.fullmatch(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", n)]
+    """Everything is blocked but the folder itself and the names that were agreed to, and those only encrypted. "blob:" is the page's own memory and what a person
+    picked for it, never the internet; without it the page can't read a picked file."""
+    allowed = [f"^radio-page://{re.escape(host)}/", "^blob:"] + [f"^(https|wss)://{re.escape(n.lower())}[:/]" for n in internet if re.fullmatch(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", n)]
     return json.dumps([{"trigger": {"url-filter": ".*"}, "action": {"type": "block"}}] + [{"trigger": {"url-filter": a}, "action": {"type": "ignore-previous-rules"}} for a in allowed])
 
 
@@ -52,6 +53,12 @@ def dress():
     name = "night" if look.now == "night" else "day"
     return (f"(r=>{{r.dataset.look={json.dumps(name)};r.dataset.units={json.dumps(' '.join(units.words()))};"
             f"for(const[k,v]of Object.entries({json.dumps(COLOURS[name])}))r.style.setProperty('--'+k,v)}})(document.documentElement);")
+
+
+def plain(dpi):
+    """The zoom at which a page's pixel is one of ours. A web view enlarges everything by the desktop's font setting as well: KDE writes 144 dpi there for a screen
+    at 1.5, and the page would have 853 pixels in place of 1280."""
+    return min(3, max(0.25, 96 * 1024 / dpi)) if dpi > 0 else 1
 
 
 BRIDGE = "window.radioPage={send:d=>webkit.messageHandlers.radio.postMessage(JSON.stringify({d:d===undefined?null:d})),onmessage:null,onback:null};"
@@ -159,7 +166,10 @@ class OwnPage(Gtk.Box):
             r.finish_with_response(s)
 
         def policy(_w, d, kind):
-            """It stays in its folder, and opens no windows."""
+            """It stays in its folder, and opens no windows. A file that the page made itself and hands out ("blob:") is saved instead of opened."""
+            if kind == W.PolicyDecisionType.NAVIGATION_ACTION and d.get_navigation_action().get_request().get_uri().startswith(f"blob:radio-page://{self.host}/"):
+                d.download()
+                return True
             if kind == W.PolicyDecisionType.NEW_WINDOW_ACTION or kind == W.PolicyDecisionType.NAVIGATION_ACTION and \
                     not d.get_navigation_action().get_request().get_uri().startswith((f"radio-page://{self.host}/", "about:blank")):
                 d.ignore()
@@ -176,6 +186,7 @@ class OwnPage(Gtk.Box):
         man.connect("script-message-received::radio", self.from_page)
         man.add_script(W.UserScript.new(BRIDGE + dress(), W.UserContentInjectedFrames.TOP_FRAME, W.UserScriptInjectionTime.START, [f"radio-page://{self.host}/*"], None))
         v = self.view = W.WebView(web_context=ctx, network_session=net, user_content_manager=man, vexpand=True, hexpand=True)
+        v.set_zoom_level(plain(Gtk.Settings.get_default().props.gtk_xft_dpi))
         s = v.get_settings()
         s.set_enable_media_stream(False)
         s.set_enable_webrtc(False)
@@ -184,6 +195,7 @@ class OwnPage(Gtk.Box):
         v.connect("decide-policy", policy)
         v.connect("permission-request", lambda _v, r: (r.deny(), True)[1])
         v.connect("create", lambda *_: None)
+        v.connect("run-file-chooser", lambda _v, r: self.pick(r))
         v.connect("context-menu", lambda *_: True)
         v.connect("web-process-terminated", lambda *_: self.gone())
         g = self.touch = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
@@ -211,6 +223,19 @@ class OwnPage(Gtk.Box):
         self.finger(False)
         self.view = None
         self.say(why, button("Open it again", self.open, "key main"))
+
+    def pick(self, request):
+        """The page wants a file: a person picks it, and the page gets that one and no other."""
+        def chosen(dialog, res):
+            try:
+                got = dialog.open_multiple_finish(res) if several else [dialog.open_finish(res)]
+                request.select_files([f.get_path() for f in got if f.get_path()])
+            except GLib.Error:
+                request.cancel()
+        several = request.get_select_multiple()
+        dialog = Gtk.FileDialog(title="Pick a file for the radio's page")
+        (dialog.open_multiple if several else dialog.open)(self.app.win, smallwin.asking(), chosen)
+        return True
 
     def save(self, download):
         """A file out of the page: where it goes is asked."""

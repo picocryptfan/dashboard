@@ -1,6 +1,7 @@
 """Fetches businesses and other places of a region from Overture Maps (open data, https://overturemaps.org) for use without
 internet. places_build.py makes the search index from them. Run it again for newer data: a new release comes out every month.
 Usage: python3 places_fetch.py [west,south,east,north]"""
+import csv
 import os
 import re
 import sys
@@ -20,39 +21,72 @@ WANT = ["names.primary", "basic_category", "taxonomy", "confidence", "websites",
         "bbox"]
 
 
+def newest():
+    """(their storage, the name of the newest release)"""
+    s3 = fs.S3FileSystem(anonymous=True, region="us-west-2")
+    return s3, max(os.path.basename(f.path) for f in s3.get_file_info(fs.FileSelector(BUCKET)) if f.type == fs.FileType.Directory)
+
+
+def inside(t, region):
+    w, s, e, n = region
+    x, y = pc.struct_field(t["bbox"], "xmin"), pc.struct_field(t["bbox"], "ymin")
+    return t.filter(pc.and_(pc.and_(pc.greater_equal(x, w), pc.less_equal(x, e)), pc.and_(pc.greater_equal(y, s), pc.less_equal(y, n))))
+
+
+def groups(s3, path, region):
+    """The parts of a file that hold something in the region: each part says how far it reaches."""
+    w, s, e, n = region
+    md = pq.ParquetFile(s3.open_input_file(path)).metadata
+    col = {md.schema.column(i).path: i for i in range(md.num_columns)}
+    for g in range(md.num_row_groups):
+        lo = lambda k: md.row_group(g).column(col[f"bbox.{k}"]).statistics.min      # noqa: E731, B023
+        hi = lambda k: md.row_group(g).column(col[f"bbox.{k}"]).statistics.max      # noqa: E731, B023
+        if lo("xmin") <= e and hi("xmax") >= w and lo("ymin") <= n and hi("ymax") >= s:
+            yield path, g
+
+
+def towns(region):
+    """The cities, towns and villages of a region outside Canada, whose own come with the dashboard (towns.csv): name;kind;state or country;lat;lon. Takes some seconds."""
+    os.makedirs(FOLDER, exist_ok=True)
+    s3, release = newest()
+    box = "_".join(f"{v:g}" for v in region)
+    out, rows = f"{FOLDER}/towns-{release}_{box}.csv", set()
+    for f in s3.get_file_info(fs.FileSelector(f"{BUCKET}{release}/theme=divisions/type=division/")):
+        for path, g in groups(s3, f.path, region) if f.path.endswith(".parquet") else ():
+            t = pq.ParquetFile(s3.open_input_file(path)).read_row_group(g, columns=["names.primary", "subtype", "class", "region", "country", "bbox"])
+            for r in inside(t, region).to_pylist():
+                kind = {"megacity": "city", "city": "city", "town": "town", "village": "village", "hamlet": "village"}.get(r["class"])
+                name = (r["names"] or {}).get("primary")
+                if kind and name and r["subtype"] == "locality" and r["country"] != "CA":
+                    where = (r["region"] or "").split("-")[-1] if r["country"] == "US" else r["country"] or ""
+                    rows.add((name, kind, where, f"{r['bbox']['ymin']:.5f}", f"{r['bbox']['xmin']:.5f}"))
+    with open(out + ".part", "w", encoding="utf8", newline="") as f:
+        csv.writer(f, delimiter=";", lineterminator="\n").writerows(sorted(rows))
+    os.replace(out + ".part", out)
+    for old in os.listdir(FOLDER):
+        if re.fullmatch(rf"towns-[^_]+_{re.escape(box)}\.csv", old) and f"{FOLDER}/{old}" != out:
+            os.remove(f"{FOLDER}/{old}")
+    print(f"{len(rows):,} towns and villages")
+
+
 def main(region=REGION, kind="overture"):
     """kind: "overture" for our own part of the world, "region" for one that was added to it (packs.py)."""
     os.makedirs(FOLDER, exist_ok=True)
-    s3 = fs.S3FileSystem(anonymous=True, region="us-west-2")
-    release = max(os.path.basename(f.path) for f in s3.get_file_info(fs.FileSelector(BUCKET)) if f.type == fs.FileType.Directory)
+    s3, release = newest()
     box = "_".join(f"{v:g}" for v in region)
     out = f"{FOLDER}/{kind}-{release}_{box}.parquet"
     if os.path.exists(out):
         print("Already the newest:", out)
         return
     files = [f.path for f in s3.get_file_info(fs.FileSelector(f"{BUCKET}{release}/theme=places/type=place/")) if f.path.endswith(".parquet")]
-    w, s, e, n = region
-
-    def groups(path):
-        """The parts of a file that hold places in the region: each part says how far it reaches."""
-        md = pq.ParquetFile(s3.open_input_file(path)).metadata
-        col = {md.schema.column(i).path: i for i in range(md.num_columns)}
-        for g in range(md.num_row_groups):
-            lo = lambda k: md.row_group(g).column(col[f"bbox.{k}"]).statistics.min      # noqa: E731, B023
-            hi = lambda k: md.row_group(g).column(col[f"bbox.{k}"]).statistics.max      # noqa: E731, B023
-            if lo("xmin") <= e and hi("xmax") >= w and lo("ymin") <= n and hi("ymax") >= s:
-                yield path, g
-
     with ThreadPoolExecutor(4) as pool:
-        todo = [x for part in pool.map(lambda p: list(groups(p)), files) for x in part]
+        todo = [x for part in pool.map(lambda p: list(groups(s3, p, region)), files) for x in part]
     print(f"Release {release}: {len(todo)} parts to fetch", flush=True)
 
     def fetch(job):
         for wait in (5, 20, 60, None):
             try:
-                t = pq.ParquetFile(s3.open_input_file(job[0])).read_row_group(job[1], columns=WANT)
-                x, y = pc.struct_field(t["bbox"], "xmin"), pc.struct_field(t["bbox"], "ymin")
-                return t.filter(pc.and_(pc.and_(pc.greater_equal(x, w), pc.less_equal(x, e)), pc.and_(pc.greater_equal(y, s), pc.less_equal(y, n))))
+                return inside(pq.ParquetFile(s3.open_input_file(job[0])).read_row_group(job[1], columns=WANT), region)
             except OSError:
                 if wait is None:
                     raise

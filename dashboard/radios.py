@@ -15,6 +15,8 @@ TASKS = {                                   # task: (its name, who can do it, fo
     "coast": ("NAVTEX and weather fax", SDR)}
 connected = {}                              # {"cx1": name}: every one on the list, there or not
 senders = set()                             # those of them that can send
+silent = set()                              # those that are there and don't give their sound to this device
+LENT = ("coast", "marine")                  # what a connected radio does by lending its sound
 ASKS = ("listen", "bands")                  # where "ask me each time" makes sense: a finger is there
 MODES = {"fm": ("FM",), "am": ("AM",), "wbfm": ("WFM", "FM"), "usb": ("USB",), "lsb": ("LSB",)}       # ours -> Hamlib's
 JOB_HZ = {"ships": 162e6, "aprs": 144.39e6, "aircraft": 1090e6, "sensors": 433.92e6, "acars": 131e6, "vdl2": 136.9e6}
@@ -39,7 +41,7 @@ def The(r):
 
 def who(task):
     """Who can do it, for "auto" in this order. A receiver plays what is tapped, and a transceiver takes the amateur bands."""
-    if task == "coast":                     # a connected radio lends its sound
+    if task in LENT:
         return TASKS[task][1] + tuple(connected)
     if task not in ASKS:
         return TASKS[task][1]
@@ -79,13 +81,20 @@ def options(task):
     return [("auto", "Auto")] + [(r, named(r)) for r in who(task)] + ([("ask", "Ask")] if task in ASKS else [])
 
 
+def receivers(there):
+    """Those of this device's own: only they make rounds. A connected radio stays where a person put it."""
+    return {r: there[r] for r in there if r in SDR} if isinstance(there, dict) else {r for r in there if r in SDR}
+
+
 def able(task, there, hz=None, job=None):
     """The radios that are there and can do it, best first. there: {radio: reach()}, or only their names."""
-    return [r for r in who(task) if r in there and not cannot(r, hz, job, there)]
+    return [r for r in who(task) if r in there and not cannot(r, hz, job, there, task)]
 
 
-def cannot(radio, hz=None, job=None, there=()):
+def cannot(radio, hz=None, job=None, there=(), task=None):
     """None, or why not."""
+    if task in LENT and radio in silent:
+        return f"{The(radio)} doesn't give its sound to this device."
     if radio == "malachite" and job and job not in MALACHITE_JOBS:
         return "The Malachite can't do that: it hears too narrow a range."
     hz = hz or JOB_HZ.get(job)
@@ -103,9 +112,9 @@ def pick(task, want, there, hz=None, job=None, others=True):
     if want in ("auto", "ask"):
         if can:
             return can[0], None
-        why = next((w for w in (cannot(r, hz, job, there) for r in who(task) if r in there) if w), None)
+        why = next((w for w in (cannot(r, hz, job, there, task) for r in who(task) if r in there) if w), None)
         return None, why or (sdr_jobs.NO_DEVICE[None] if task not in ASKS else "No radio is plugged in that could do this.")
-    why = (cannot(want, hz, job, there) if want in there else None) or (sdr_jobs.NO_DEVICE[want] if want in SDR else f"{The(want)} isn't connected.")
+    why = (cannot(want, hz, job, there, task) if want in there else None) or (sdr_jobs.NO_DEVICE[want] if want in SDR else f"{The(want)} isn't connected.")
     if others and can:
         return can[0], f"{The(want)} {'ca' if want in there else 'is'}n't {'do this' if want in there else 'there'}: {the(can[0])} takes over."
     return None, why

@@ -127,7 +127,7 @@ class RoundsKeys:
             what["channel"] = "follow", ch["hz"]
         can = {}
         for j, (task, hz) in what.items():
-            r = radios.pick(task, radios.choice(self.settings, task), there, hz, j if j in STAY and j != "marine" else None, self.settings.get("radio_others", True))[0]
+            r = radios.pick(task, radios.choice(self.settings, task), radios.receivers(there), hz, j if j in STAY and j != "marine" else None, self.settings.get("radio_others", True))[0]
             if r:
                 can[j] = r
         if not self.rd:

@@ -447,6 +447,13 @@ class Tour:
         elif a in ("who", "have"):
             app.go_page("radios")
             app.ra_pick.set_active_name(a)
+        elif a == "leave":                      # Disconnect, as with a finger: a radio that is busy asks first
+            key = max(app.conn.radios)
+            end = time.monotonic() + 5
+            while time.monotonic() < end and not app.conn.busy():
+                GLib.MainContext.default().iteration(False) or time.sleep(0.02)
+            app.cx_open(key)
+            app.cx_off(app.conn.entry(key))
         elif a in ("marks", "distress", "distress map"):
             la, lo = self.pos
             now = time.time()
@@ -1078,10 +1085,18 @@ class Tour:
         elif name.startswith("say "):               # a message at the bottom of the map
             app.toast(name[4:])
         elif name.startswith("missing"):            # after another step: the form of the page that is open, "missing 2" its third one
-            app.go_page("downloads")
-            app.dl_regions()
-            self.popup = app.cm_missing_pops[int(name[8:] or 0)]
+            if name.startswith("missing problem"):      # the one at the version, "missing problem details" its second step
+                app.go_page("settings")
+                app.cm_set_keys["Version"].set_active(True)
+                app.show_version()
+                self.popup = next(p for p in app.cm_missing_pops if p.word != "Something missing?")
+            else:
+                app.go_page("downloads")
+                app.dl_regions()
+                self.popup = [p for p in app.cm_missing_pops if p.word == "Something missing?"][int(name[8:] or 0)]
             self.popup.popup()
+            if name.endswith("details"):
+                self.popup.steps.set_visible_child_name("details")
         elif name.startswith("regions"):            # "regions Maine more"
             region = name[8:].removesuffix(" more").removesuffix(" key")
             app.go_page("downloads")

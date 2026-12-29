@@ -64,6 +64,51 @@ def test_there_and_back(tmp):
     assert not [f for _d, _s, fs in os.walk(b) for f in fs if f.endswith((".restored", ".part"))]
 
 
+def test_one_logbook(tmp):
+    """Ids, corrections, earlier versions and deletions come along; what was logged after the backup stays; nothing twice."""
+    import logbook
+    db = f"{OURS}/logbook.db"
+
+    def calls(h):
+        b = logbook.Logbook(path=f"{h}/{db}")
+        rows = {r["call"]: r for r in b.recent()}
+        past = [(r["call"], r["past"]) for r in b.past()]
+        assert len(b.recent()) == len(rows), "a contact is there twice"
+        b.db.close()
+        return rows, past
+    for name in "xy":
+        os.makedirs(f"{tmp}/{name}/{OURS}")
+    x = logbook.Logbook(path=f"{tmp}/x/{db}")
+    for n, call in enumerate(("VE3AAA", "VE3BBB", "VE3CCC", "VE3DDD")):
+        x.add(ts=1_798_000_000 + n * 1000, call=call, band="20m", mode="SSB", source="by hand", my_lat=43.7, my_lon=-79.4)
+    of = {r["call"]: r["id"] for r in x.recent()}
+    x.correct(of["VE3BBB"], name="Sampel")
+    x.correct(of["VE3BBB"], name="Sample")
+    x.delete(of["VE3DDD"])
+    ids = {r["call"]: r["uuid"] for r in x._rows()}
+    p = backup.make(f"{tmp}/x-stick", f"{tmp}/x")
+    assert backup.found(f"{tmp}/x-stick")[0]["holds"]["contacts"] == 3
+    assert backup.restore(p, f"{tmp}/y") >= 1                       # a new device: the log as it was
+    rows, past = calls(f"{tmp}/y")
+    assert set(rows) == {"VE3AAA", "VE3BBB", "VE3CCC"} and all(rows[c]["uuid"] == ids[c] for c in rows) and rows["VE3BBB"]["name"] == "Sample", rows
+    assert rows["VE3AAA"]["source"] == "by hand" and ("VE3DDD", "Deleted") in past and ("VE3BBB", "Earlier") in past, past
+    x.add(ts=1_798_100_000, call="VE3EEE", band="40m", mode="CW", source="WSJT-X", my_lat=43.6, my_lon=-79.3)       # afterwards, on the old one
+    x.delete(of["VE3AAA"])
+    x.correct(of["VE3CCC"], name="Later")
+    backup.restore(p, f"{tmp}/x")                                   # while the log is still open
+    x.db.close()
+    rows, past = calls(f"{tmp}/x")
+    assert set(rows) == {"VE3AAA", "VE3BBB", "VE3CCC", "VE3EEE"}, set(rows)
+    assert rows["VE3CCC"]["name"] == "Later" and rows["VE3EEE"]["source"] == "WSJT-X" and rows["VE3EEE"]["my_lat"] == 43.6 and ("VE3DDD", "Deleted") in past
+    assert backup.found(f"{tmp}/x/{OURS}/before-restore")[0]["holds"]["contacts"] == 3
+    backup.restore(p, f"{tmp}/x")
+    assert set(calls(f"{tmp}/x")[0]) == set(rows)
+    open(f"{tmp}/y/{db}", "wb").write(b"not a database" * 100)      # a broken one here: the one out of the backup is taken
+    assert "failed" in trouble(backup.make, f"{tmp}/broken-stick", f"{tmp}/y")          # a backup of a broken log says so
+    backup.restore(p, f"{tmp}/y")
+    assert len(calls(f"{tmp}/y")[0]) == 3
+
+
 def test_damaged_and_foreign(tmp):
     c, _db = home(tmp, "c")
     p = backup.make(f"{tmp}/c-stick", c)

@@ -11,7 +11,8 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from places import KINDS, MERGED, fold  # noqa: E402
+import places  # noqa: E402
+from places import KINDS, fold  # noqa: E402
 
 FOLDER = os.path.expanduser("~/Maps/places")
 OSM = os.path.expanduser("~/Maps.OSM/geocoder-nlp/north-america-canada-*/geonlp-primary.sqlite")
@@ -174,18 +175,11 @@ GREATER = re.compile(r"golden horseshoe|county|comt|region|région|district|muni
 TOWN = re.compile(r"^(?:city|town|village|municipality|ville|cité) (?:of|de) ", re.I)
 
 
-def towns(add, log):
-    """Cities, towns and villages as the government lists them; the street map calls them all "administrative area"."""
-    db = sqlite3.connect(f"file:{os.path.expanduser('~/Maps/layers/names.sqlite')}?mode=ro", uri=True)
-    n = 0
-    for name, kind, props, lat, lon in db.execute("SELECT name, kind, props, minlat, minlon FROM features "
-                                                   "WHERE kind IN ('city', 'town', 'vilg', 'unp')"):
-        p = json.loads(props)
-        prov = p.get("province") or ""
-        if kind == "unp" and not (name in MERGED and prov == "Nova Scotia" and p.get("generic") in ("Community", "Urban Community", "Town")):
-            continue
-        kind = MERGED[name] if kind == "unp" else "city" if p.get("generic") == "City" else "town" if kind in ("city", "town") else "village"
-        n += add(name, kind, PROV.get(prov.lower().replace(" ", "-"), prov), "", "", lat, lon, WEIGHT[kind], True)
+def towns(add, log, boxes=None):
+    """Cities, towns and villages as the governments list them (places.towns); the street map calls them all "administrative area".
+    boxes: [(west, south, east, north)] of what else is put in: somebody whose maps are all in Europe has no use for the towns of Canada."""
+    here = not boxes or any(w < -52 and e > -141 and n > 41.6 for w, _s, e, n in boxes)
+    n = sum(add(name, kind, where, "", "", lat, lon, WEIGHT[kind], True) for name, kind, where, lat, lon in places.towns(here))
     log(f"official names: {n:,} cities, towns and villages")
 
 
@@ -438,7 +432,7 @@ def main():
         if business:
             near.setdefault((y, x), []).append((key, KINDS[kind][3], count, bool(phone and where[:1].isdigit())))
         return 1
-    towns(add, log)
+    towns(add, log, [tuple(map(float, os.path.basename(f)[:-8].split("_")[-4:])) for f in glob.glob(f"{FOLDER}/*.parquet")])
     known = {}
     for name, lat, lon in w.execute("SELECT name, lat, lon FROM t"):
         known.setdefault(fold(name), []).append((lat, lon))

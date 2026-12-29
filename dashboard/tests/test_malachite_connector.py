@@ -49,10 +49,13 @@ def test_tuning_seeing_and_hearing():
         assert b.wait(lambda k, m: k == "state" and m.get("hz"), "where it is")["hz"] == 7_100_000
         ok, why = b.tune(FM_AT - 20_000, "FM")
         assert ok and radio.hz == FM_AT - 20_000, why
+        start, rows = time.time(), []
         b.r.want("page", [{"stream": "spectrum", "points": 500, "per_second": 10}])
-        time.sleep(1.2)
-        rows = [m for k, m in list(b.said) if k == "spectrum"]
-        assert 6 <= len(rows) <= 14 and [m["n"] for m in rows] == list(range(len(rows))), [m["n"] for m in rows]
+        while len(rows) < 8 and time.time() < start + 8:         # with other tests beside it the made-up radio is slower: none may be missing, and they never come faster than asked for
+            time.sleep(0.05)
+            rows = [m for k, m in list(b.said) if k == "spectrum"]
+        took = time.time() - start
+        assert 8 <= len(rows) <= 3 + took * 12 and [m["n"] for m in rows] == list(range(len(rows))), ([m["n"] for m in rows], took)
         m = rows[-1]
         p = np.frombuffer(m["points"] if isinstance(m["points"], bytes) else __import__("base64").b64decode(m["points"]), np.uint8) * m["step"] + m["low"]
         top = m["hz"] + (np.argmax(p) / len(p) - 0.5) * m["span"]

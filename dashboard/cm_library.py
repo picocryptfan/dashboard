@@ -12,6 +12,7 @@ import owndocs
 from page_ask import EXAMPLES
 from page_docs import KIWIX, ZIMDIR
 from ui import L, button, clear, hbox, vbox
+from upright import Columns
 
 NAMES = {"zimgit-food-preparation": "Cooking and keeping food", "zimgit-knots": "Knots", "zimgit-medicine": "Medicine without a doctor", "zimgit-post-disaster": "After a disaster", "zimgit-water": "Water: finding, cleaning",
          "archlinux": "Arch Linux wiki", "ham.stackexchange.com": "Amateur radio, questions", "mechanics.stackexchange.com": "Vehicle repair, questions", "ifixit": "iFixit repair guides",
@@ -154,4 +155,4 @@ class ChartLibrary(AddPage):
         sources.connect("notify::visible", lambda w, _p: self.cm_wrong_list.set_visible(not w.get_visible()))
         text = vbox(answer, start, spacing=18, margin_start=20, margin_end=20, margin_top=12, margin_bottom=12)
         left = Gtk.ScrolledWindow(child=text, hscrollbar_policy=Gtk.PolicyType.NEVER, hexpand=True, vexpand=True)
-        return vbox(bar, hbox(column(660, left), vbox(self.cm_wrong_list, sources, margin_end=20, margin_top=12, margin_bottom=12, hexpand=True), spacing=12, vexpand=True), spacing=0)
+        return vbox(bar, Columns(column(660, left), vbox(self.cm_wrong_list, sources, margin_end=20, margin_top=12, margin_bottom=12, hexpand=True), spacing=12, vexpand=True, indent={1: 20}), spacing=0)

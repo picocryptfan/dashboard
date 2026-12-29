@@ -2,8 +2,8 @@
 # Runs a program (a test copy of the dashboard) on an invisible screen the size of the tablet's, so tests work with
 # the display off and never get in the way. It has its own settings folder, and a message bus that can't start any
 # helper programs: the desktop isn't touched and nothing is left running.
-# usage: offscreen.sh command [arguments]      SHARP=3: at the tablet's real scale of 1.5
-D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
+# usage: offscreen.sh command [arguments]      SHARP=3: at the tablet's real scale of 1.5      SIZE=800x1224: held upright
+SIZE=${SIZE:-1280x744}; D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
 mkdir "$D/config"
 cat > "$D/bus.conf" <<BUS
 <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
@@ -19,7 +19,7 @@ printf '#!/bin/bash\ntouch %q\nunset XDG_CONFIG_HOME\n%s 2>&1\necho $? > %q\n' "
 chmod +x "$D/go"
 for try in 1 2 3; do
 XDG_CONFIG_HOME="$D/config" GTK_A11Y=none dbus-run-session --config-file="$D/bus.conf" -- \
-    kwin_wayland --virtual --width 1280 --height 744 --scale "$(echo "${SHARP:-2}" | awk '{print $1 / 2}')" --no-lockscreen --no-global-shortcuts \
+    kwin_wayland --virtual --width "${SIZE%x*}" --height "${SIZE#*x}" --scale "$(echo "${SHARP:-2}" | awk '{print $1 / 2}')" --no-lockscreen --no-global-shortcuts \
     --socket "td-test-$$-$try" --exit-with-session "$D/go" 2>"$D/log" &
 screen=$!
 for _ in $(seq 100); do [ -e "$D/up" ] && break; kill -0 $screen 2>/dev/null || break; sleep 0.2; done

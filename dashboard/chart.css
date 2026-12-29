@@ -152,6 +152,9 @@ window.cm { --window-bg-color:var(--sheet); --window-fg-color:var(--ink); --view
 .cm textview, .cm textview text { background:var(--field); color:var(--ink); }
 .cm toast { background:var(--fill); color:var(--on-fill); border-radius:2px; min-height:62px; margin:0 12px 38px 12px; padding:4px 10px 4px 20px; box-shadow:none;
   font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; }
+.cm dialog.alert sheet { border-radius:2px; border:1px solid var(--edge); }
+.cm dialog.alert .response-area button { min-height:52px; padding:0 16px; background:var(--field); color:var(--ink); border:1px solid var(--edge); border-radius:2px; font-family:"Barlow Semi Condensed"; font-weight:600; font-size:18px; }
+.cm dialog.alert .response-area button.suggested, .cm dialog.alert .response-area button:active { background:var(--fill); color:var(--on-fill); border-color:var(--fill); }
 .cm toast button { color:var(--on-fill); background:none; min-height:46px; padding:0 14px; }
 .cm toast label { font-size:24px; font-weight:600; }
 
@@ -323,7 +326,7 @@ window.cm { --window-bg-color:var(--sheet); --window-fg-color:var(--ink); --view
 .cm button.wx-warning .title { font-weight:700; } .cm button.wx-warning.mild { background:var(--tray); color:var(--ink); }
 .fact { min-height:29px; border-bottom:1px solid var(--rule); }
 .days { border-top:2px solid var(--ink); border-bottom:1px solid var(--rule); }
-.days > button { background:none; color:var(--ink); padding:8px 10px 8px 12px; border-right:1px solid var(--rule); } .days > button:last-child { border-right:none; }
+.days > button { background:none; color:var(--ink); padding:8px 8px 8px 9px; border-right:1px solid var(--rule); } .days > button:last-child { border-right:none; }
 .days > button:checked, .days > button:active { background:var(--field); box-shadow:inset 0 5px 0 var(--ink); }
 .late { color:var(--ink2); }
 .say { font-size:19px; line-height:27px; } .say.long { font-size:16px; line-height:21px; }
@@ -333,7 +336,7 @@ window.cm { --window-bg-color:var(--sheet); --window-fg-color:var(--ink); --view
 .bands { min-height:62px; border-bottom:1px solid var(--edge); }
 .bands > button { background:none; color:var(--ink); padding:0; min-height:62px; border-right:1px solid var(--rule); } .bands > button:last-child { border-right:none; }
 .bands > button.on, .bands > button:active { background:var(--fill); color:var(--on-fill); } .bands > button.on label, .bands > button:active label { color:var(--on-fill); }
-.console-head > .cell { padding:0 16px 0 0; margin-right:16px; border-right:1px solid var(--rule); min-height:80px; }
+.console-head > .cell, .console-cells > .cell { padding:0 16px 0 0; margin-right:16px; border-right:1px solid var(--rule); min-height:80px; }
 .console-bar.low { border-top:none; border-bottom:1px solid var(--rule); padding:7px 12px; }
 .cm menubutton.key-menu > button { min-height:51px; border:1px solid var(--edge); border-radius:2px; background:var(--field); padding:0 16px; font-family:"Barlow Semi Condensed"; font-weight:600; font-size:18px; }
 
@@ -372,3 +375,12 @@ window.cm { --window-bg-color:var(--sheet); --window-fg-color:var(--ink); --view
 .arr-name { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:18px; color:var(--ink); }
 .arr-far { font-family:"Barlow Semi Condensed"; font-weight:500; font-size:16px; color:var(--ink2); }
 .arr-at { font-family:"Barlow Semi Condensed"; font-weight:700; font-size:20px; color:var(--ink); }
+
+/* ---- held upright: the frame in 800 points (upright.py) --------------------------------------------------------- */
+.upright .strip .cell > * { padding:0 6px; }
+.upright .strip .num { font-size:20px; line-height:23px; } .upright .strip .num.l { font-size:27px; line-height:29px; }
+.upright .strip .sm, .upright .strip .unit { font-size:15px; line-height:18px; } .upright .strip .sm.place { font-size:16px; line-height:20px; }
+.upright .sections button { font-size:15px; } .upright .sections button.mob { min-width:92px; margin-right:6px; font-size:22px; } .upright .sections button.side-key { min-width:56px; }
+.upright .sections image { -gtk-icon-size:22px; }
+.upright .tabs > button { padding:0 11px; font-size:17px; }
+.upright .days > button { padding:8px 4px 8px 6px; }

@@ -27,6 +27,7 @@ LONGEST = 65536                                 # bytes in a line, both ways
 STREAMS = ("meter", "spectrum", "sound", "iq", "supply", "position", "time", "heard")
 AGAIN = (1, 2, 5, 10, 30)                       # seconds until a connector that ended is started again
 CRASHES, WITHIN = 5, 600                        # so many in so many seconds, and it is left alone
+BUSY = 30                                       # so long it counts as busy after it last said so: one that hangs holds up nobody
 REPEAT_MS = 250                                 # the held key says so often that the finger is still there
 now = time.monotonic
 
@@ -113,6 +114,7 @@ class Radio:
         self.proc, self.out, self.filled = None, collections.deque(), threading.Condition()
         self.asked, self.pings, self.ids = {}, {}, itertools.count(1)
         self.counts, self.stop_at, self.over = {}, None, False
+        self.work = None                        # what it is busy with: ({"why", "interrupt", "part"}, when it said so last)
         self.goal = None                        # (Hz, until when, then) of the last tuning, until the radio says it is there
         self.crashes, self.tries, self.began, self.next = [], 0, 0, None
         self.thread = None
@@ -132,8 +134,18 @@ class Radio:
         self.start()
         self.wake.set()
 
+    def busy(self):
+        """{"why", "interrupt", "part"} while something runs in the radio that shouldn't be cut off, else None."""
+        work = self.work
+        return work[0] if work and self.proc and now() - work[1] < BUSY else None
+
+    def careful(self):
+        """Whether ending it now would do harm, as with a radio's firmware half written."""
+        work = self.busy()
+        return bool(work) and not work["interrupt"]
+
     def end(self, wait=4.0):
-        """Says goodbye; what is still there after 4 seconds is ended."""
+        """Says goodbye; what is still there after 4 seconds is ended. Not so while ending it would do harm: then it finishes first, and is ended when it is through and still there."""
         self.over = True
         self.wake.set()
         p = self.proc
@@ -142,8 +154,19 @@ class Radio:
             try:
                 p.wait(wait)
             except subprocess.TimeoutExpired:
-                self.kill(p)
+                if self.careful():
+                    threading.Thread(target=self.finish, args=(p, wait), daemon=True).start()
+                else:
+                    self.kill(p)
         self.set_status("off")
+
+    def finish(self, p, wait):
+        while self.careful() and p.poll() is None:
+            time.sleep(0.2)
+        try:
+            p.wait(wait)
+        except subprocess.TimeoutExpired:
+            self.kill(p)
 
     def ask(self, kind, then=None, **m):
         """Sends a message that gets an answer: then(ok, why)."""
@@ -265,7 +288,8 @@ class Radio:
                 self.press, self.let_go = (self.press[0], False), now()
             if self.proc is None:
                 return
-            if self.status == "running":        # one that is still opening its cable can't say yet what the radio does
+            # One that is still opening its cable can't say yet what the radio does. One whose firmware is being written doesn't send, and mustn't be ended for a slow answer.
+            if self.status == "running" and (self.sending or not self.careful()):
                 self.stop_at = now()
             i = next(self.ids)
             self.asked[i] = (self.stopped, now())
@@ -331,7 +355,7 @@ class Radio:
         with self.lock:
             self.asked, self.pings, self.counts, self.stop_at, self.wanted, self.press = {}, {}, {}, None, None, None
             self.about, self.state, self.can, self.sending, self.began = {}, {}, frozenset(), False, now()
-            self.last_word = ""
+            self.last_word, self.work = "", None
             self.out.clear()
             self.proc = p
         for work in (self.read_notes, self.write, self.read):
@@ -373,7 +397,7 @@ class Radio:
         with self.lock:
             if p is not None and p is not self.proc:
                 return
-            asked, self.asked, self.proc = self.asked, {}, None
+            asked, self.asked, self.proc, self.work = self.asked, {}, None, None
             was, self.sending, self.press, self.stop_at = self.sending, False, None, None
             goal = self.goal
             with self.filled:
@@ -513,6 +537,10 @@ class Radio:
             self.take_stream(kind, m)
         elif kind == "page":
             self.tell("page", self, m)
+        elif kind == "busy":
+            on = m.get("on") is True
+            self.work = ({"why": words(m.get("why")) or "The radio is busy.", "interrupt": m.get("interrupt") is not False, "part": number(m.get("part"), 0, 1)}, now()) if on else None
+            self.tell("busy", self, self.busy())
         elif kind == "note" and words(m.get("text")):
             self.last_word = words(m["text"])
             self.tell("note", self, {"text": self.last_word})
@@ -572,6 +600,7 @@ class Connectors:
     def __init__(self, settings, tell, folders=None, **manners):
         self.settings, self.tell, self.folders, self.manners = settings, tell, folders, manners
         self.presses, self.radios = itertools.count(1), {}          # radios: {key: Radio}
+        self.leaving = []                                           # those that were disconnected and may still be finishing something
         self.talking = None                                         # (radio, press): only one finger counts at a time
 
     def kept(self):
@@ -599,6 +628,7 @@ class Connectors:
             self.talking = None
         r = self.radios.pop(key, None)
         if r:
+            self.leaving = [x for x in self.leaving if x.proc and x.proc.poll() is None] + [r]
             threading.Thread(target=r.end).start()
 
     def forget(self, key):
@@ -626,6 +656,11 @@ class Connectors:
 
     def sending(self):
         return [r for r in self.radios.values() if r.sending]
+
+    def busy(self, keys=None):
+        """[(radio, what it is busy with)]: of all, those that are finishing after they were disconnected too, or only of these."""
+        some = [r for k, r in list(self.radios.items()) if keys is None or k in keys] + (self.leaving if keys is None else [])
+        return [(r, w) for r in some if (w := r.busy()) and r.proc.poll() is None]
 
     def stop(self):
         """The red key: every radio, whoever started it. Those that say they are quiet are told too: they may have just been asked to send."""

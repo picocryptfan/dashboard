@@ -91,6 +91,11 @@ class Sat:
         az = (math.degrees(math.atan2(e, -s)) + 360) % 360
         return az, el, rng
 
+    def shift(self, t, lat, lon):
+        """Doppler: by which part of its frequency it is heard too high (+: it comes nearer) at this place, or 0 where the orbit data gives nothing."""
+        a, b = self.look(t - 0.5, lat, lon), self.look(t + 0.5, lat, lon)
+        return (a[2] - b[2]) / 299792.458 if a and b else 0.0           # km in one second
+
     def footprint_km(self, t):
         sp = self.subpoint(t)
         if not sp:

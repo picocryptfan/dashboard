@@ -33,8 +33,9 @@ from cm_ownpage import OwnPage
 from connectors import number, words
 from geo import km_apart
 from icons import sym
-from sleepguard import SleepGuard
+from sleepguard import Awake, SleepGuard
 from ui import L, button, clear, dropdown, hbox, keyboard_on_focus, steady, toggle_group, vbox
+from upright import Columns
 
 SAME = {"fm": ("FM", "NFM", "FMN", "FM-N"), "wbfm": ("WFM", "WBFM", "FM-W", "FM"), "am": ("AM",), "usb": ("USB",), "lsb": ("LSB",),
         "data": ("PKTUSB", "USB-D", "DATA-U", "DIGU", "DIGI-U", "DATA", "USB")}              # our word: theirs, the best first
@@ -577,7 +578,8 @@ class Connected:
         """Once the pages are there. Starts those that the person connected."""
         self.cx_sound, self.cx_heard, self.cx_pages, self.cx_own, self.cx_due = RadioSound(), {}, {}, {}, set()
         self.conn = connectors.Connectors(self.settings, self.cx_tell, folders, units=units.words())
-        self.cx_guard = SleepGuard(self.conn.quiet)
+        self.cx_guard, self.cx_awake = SleepGuard(self.conn.quiet), Awake()
+        self.win.connect("close-request", lambda _w: self.cx_asks_busy(self.quit, "Close the dashboard"))
         self.cx_watch_touch(self.win)
         self.win.connect("notify::visible-dialog", lambda w, _p: self.cx_watch_touch(w.get_visible_dialog()))
         self.cx_ask = []
@@ -600,7 +602,10 @@ class Connected:
         return [(lo / 1e6, hi / 1e6) for lo, hi in x.about["hears"]] or None if x else None
 
     def cx_there(self):
-        return {r: radios.reach(self.settings, r, self.cx_ranges(r)) for r in radios.connected if self.cx_radio(r)}
+        here = {r: x for r in radios.connected if (x := self.cx_radio(r))}
+        radios.silent.clear()
+        radios.silent.update(r for r, x in here.items() if "sound" not in x.can)
+        return {r: radios.reach(self.settings, r, self.cx_ranges(r)) for r in here}
 
     def cx_lists(self):
         """After a radio came to the list or left it, or said its name: "Radios and antennas" and "Who does what" are made anew."""
@@ -656,6 +661,9 @@ class Connected:
     def do_shutdown(self):
         """The radios first: nothing may go on sending."""
         if hasattr(self, "conn"):
+            if self.vhf_feed:                   # the radio goes back to where it was
+                self.vhf_feed.stop()
+                self.vhf_feed.thread.join(1)
             steady(self.cx_sound.end)()
             steady(self.conn.end)()
         super().do_shutdown()
@@ -675,8 +683,12 @@ class Connected:
         elif what == "sound":
             if self.co_feed and self.co_feed.radio is radio:
                 self.co_feed.put(m)
+            if self.vhf_feed and self.vhf_feed.radio is radio:
+                self.vhf_feed.put(m)
             if page and page.listening and not self.testing:
                 self.cx_sound.play(m)
+        elif what == "busy":
+            GLib.idle_add(self.cx_busy)
         elif what in ("meter", "supply"):
             if page:
                 page.now[what] = m
@@ -930,6 +942,39 @@ class Connected:
             self.ra_fill_connect()
         return False
 
+    cx_busy_tick = 0
+
+    def cx_busy(self):
+        """A radio is busy with something that shouldn't be cut off, or isn't any more: no sleep meanwhile, and the list says it. Looked at every second: one that hangs says nothing."""
+        if self.conn.busy() and not self.cx_busy_tick:
+            self.cx_busy_tick = GLib.timeout_add(1000, steady(self.cx_busy_look))
+            self.cx_busy_look()
+        return False
+
+    def cx_busy_look(self):
+        some = self.conn.busy()
+        if not self.testing:
+            self.cx_awake.needed(some[0][1]["why"] if some else "")
+        self.ra_fill_connect()
+        if not some:
+            self.cx_busy_tick = 0
+        return bool(some)
+
+    def cx_unless_busy(self, then, word, keys=None):
+        """Does it, or asks first when a radio (of these) is busy."""
+        if not self.cx_asks_busy(then, word, keys):
+            then()
+
+    def cx_asks_busy(self, then, word, keys=None):
+        """Whoever cuts off a radio that is busy should know what that means. False: none is, and nothing was asked."""
+        some = self.conn.busy(keys)
+        if not some:
+            return False
+        r, w = some[0]
+        finishes = "" if w["interrupt"] else " It is finished even if you go on now."
+        self.sdr_confirm(r.about.get("name") or r.found.name, w["why"] + finishes, word, then)
+        return True
+
     def cx_ended(self, radio, m):
         for p in self.cx_pages.values():
             if p.radio is radio and p.hold_key:
@@ -1099,7 +1144,7 @@ class Connected:
         self.cx_left, self.cx_right = vbox(spacing=0), vbox(spacing=9, hexpand=True)
         self.cx_open_now = None
         self.cx_left.set_size_request(560, -1)
-        return hbox(fitted(self.cx_left), self.cx_right, spacing=40, homogeneous=True, vexpand=True)
+        return Columns(fitted(self.cx_left), self.cx_right, spacing=40, homogeneous=True, vexpand=True)
 
     def cx_open(self, key):
         """The settings of one radio, from its own page."""
@@ -1124,7 +1169,9 @@ class Connected:
             r, f = self.conn.radios.get(e["key"]), found.get(e["folder"])
             if r:
                 there = r.status == "running" and bool(r.about.get("name"))
-                why = "" if there else r.about.get("why") or r.why
+                why, work = "" if there else r.about.get("why") or r.why, r.busy()
+                if work:
+                    there, why = False, (f"{work['part']:.0%}. " if work["part"] is not None else "") + work["why"]
                 line(r.about.get("name") or r.found.name, "Connected" if there else why or STATUS[r.status], e["key"], "live" if there else "sm")
             else:
                 line(f.name if f else e["folder"], "Its program is gone" if not f else f.wrong or ("It was changed. Look at it, then connect it again." if e["key"] in self.cx_ask else "Off"), e["key"])
@@ -1303,6 +1350,9 @@ class Connected:
 
     def cx_connect(self, found, entry, values, listen=True):
         """The person's yes to this program, with these settings. listen: it is started so that it can't send, if it knows how."""
+        self.cx_unless_busy(lambda: self.cx_connect_now(found, entry, values, listen), "Start it again", [entry["key"]] if entry else [])
+
+    def cx_connect_now(self, found, entry, values, listen):
         if entry:
             self.conn.drop(entry["key"])
             entry.update(yes=found.sign(), on=True, settings=values, **({"listen": listen} if found.listen else {}))
@@ -1314,6 +1364,9 @@ class Connected:
         self.cx_detail(self.cx_open_now)
 
     def cx_off(self, entry):
+        self.cx_unless_busy(lambda: self.cx_off_now(entry), "Disconnect", [entry["key"]])
+
+    def cx_off_now(self, entry):
         entry["on"] = False
         self.conn.drop(entry["key"])
         self.save_settings()
@@ -1321,6 +1374,9 @@ class Connected:
         self.cx_detail(entry["key"])
 
     def cx_forget(self, entry):
+        self.cx_unless_busy(lambda: self.cx_forget_now(entry), "Take it off the list", [entry["key"]])
+
+    def cx_forget_now(self, entry):
         self.conn.forget(entry["key"])
         self.cx_heard.pop(entry["key"], None)
         self.cx_open_now = None

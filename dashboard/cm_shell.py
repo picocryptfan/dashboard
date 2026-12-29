@@ -14,10 +14,11 @@ from gi.repository import Adw, Gio, GLib, Gtk
 import battery
 import look
 import units
+import upright
 from cm_amateur import ChartAmateur
 from cm_connect import Connected
 from cm_library import ChartLibrary
-from cm_map import ChartMap, css, take
+from cm_map import ChartMap, css, kids, take
 from cm_radio import ChartRadio
 from cm_tablet import ChartTablet
 from cm_radios import RadiosPage
@@ -192,6 +193,7 @@ class ChartShell:
         self.place_bands()
         self.stack.connect("notify::visible-child-name", lambda *_: self.show_where())
         self.show_where()
+        upright.follow(self.win, self.turned)
         return root
 
     def make_compass(self):
@@ -232,9 +234,29 @@ class ChartShell:
         least = Gtk.Overlay(child=hbox(cell(self.chip_wx, 100, lambda: self.go_page("weather")), self.cm_gps_cell, self.cm_bat_cell, self.cm_cam_cell,
                                        cell(hbox(self.chip_net, halign=Gtk.Align.CENTER), 44, lambda: self.go_page("system")), spacing=0))
         least.add_overlay(self.cx_stop_key())           # Stop covers them while a radio sends
+        self.cm_clock = hbox(self.clock_loc, self.clock_utc, spacing=10, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
         bar = hbox(cell(pos, 150, self.copy_grid), cell(self.compass, 150, hexpand=True), cell(speed, 112, lambda: self.go_page("system")), least,
-                   cell(hbox(self.clock_loc, self.clock_utc, spacing=10, halign=Gtk.Align.CENTER), 140), spacing=0, cls="strip frame")
+                   cell(self.cm_clock, 140), spacing=0, cls="strip frame")
+        self.cm_cells = [(c, c.get_size_request()[0]) for box in (bar, least.get_child()) for c in kids(box) if c is not least]
         return Gtk.WindowHandle(child=bar)
+
+    def turned(self, up):
+        """The frame, when the screen is held upright: narrower cells, the words of the sections below their signs, and what stands at the end of the tabs in a row of its own."""
+        for (c, wide), narrow in zip(self.cm_cells, (150, 110, 92, 86, 84, 56, 72, 44, 40)):
+            c.set_size_request(narrow if up else wide, -1)
+        self.cm_clock.set_orientation(Gtk.Orientation.VERTICAL if up else Gtk.Orientation.HORIZONTAL)
+        self.cm_clock.set_spacing(0 if up else 10)
+        for b in self.cm_sections.values():
+            b.get_child().set_orientation(Gtk.Orientation.VERTICAL if up else Gtk.Orientation.HORIZONTAL)
+            b.get_child().set_spacing(1 if up else 10)
+            b.get_child().set_valign(Gtk.Align.CENTER)
+        for w in dict.fromkeys(self.cm_ends.values()):
+            take(w)
+            (self.cm_tabs_below if up else self.cm_tabs).append(w)
+            w.set_margin_start(20 if up else 0)
+            w.set_hexpand(up)
+            w.get_first_child().set_hexpand(up)
+        self.show_where()
 
     def copy_grid(self):
         text = to_grid(*self.me, 8) if self.me else ""
@@ -294,7 +316,8 @@ class ChartShell:
         self.cm_tabs.append(Gtk.Box(hexpand=True))
         for w in dict.fromkeys(self.cm_ends.values()):
             self.cm_tabs.append(w)
-        return self.cm_tabs
+        self.cm_tabs_below = hbox(spacing=0, cls="tabs", halign=Gtk.Align.FILL, visible=False)
+        return vbox(self.cm_tabs, self.cm_tabs_below, spacing=0)
 
     def on_section(self, name):
         """Its last tab; its first one when it is open already."""
@@ -331,6 +354,7 @@ class ChartShell:
         self.cm_tabs.set_visible(here != "map")
         for w in self.cm_ends.values():
             w.set_visible(w is self.cm_ends.get(page))
+        self.cm_tabs_below.set_visible(upright.now and here != "map" and page in self.cm_ends)
         if here != "map":
             self.state.setdefault("cm_tab", {})[here] = page
 
@@ -451,7 +475,7 @@ class ChartShell:
         self.chip_bat.set_text(str(pct))
         left = battery.words(self.bat_hours) if pct < 99 or self.on_battery else ""
         self.cm_bat_time.set_text(left)
-        self.cm_bat_time.set_visible(bool(left))
+        self.cm_bat_time.set_visible(bool(left) and not upright.now)
         if self.saver:
             self.chip_bat.img.set_from_icon_name(sym("battery_saver"))
         flat = self.chip_bat.has_css_class("bad") or self.chip_bat.has_css_class("warn")       # not charging

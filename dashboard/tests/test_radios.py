@@ -64,7 +64,14 @@ def test_connected():
     radios.senders.add("cx1")
     try:
         assert radios.who("listen")[-2:] == ("cx1", "cx2") and radios.who("bands")[0] == "cx1" and radios.who("bands")[-1] == "cx2" and "cx1" not in radios.who("follow")
-        assert dict(radios.options("listen"))["cx1"] == "Big Rig 7" and "cx1" not in dict(radios.options("marine"))
+        assert dict(radios.options("listen"))["cx1"] == "Big Rig 7" == dict(radios.options("marine"))["cx1"] and "cx1" not in dict(radios.options("look"))
+        both = {"cx1": None, "cx2": None}                       # the marine forecast needs the radio's sound
+        radios.silent.add("cx1")
+        assert radios.pick("marine", "auto", both, radios.MARINE_HZ) == ("cx2", None) and radios.pick("listen", "auto", both, VHF)[0] == "cx1"
+        assert radios.pick("marine", "cx1", both, radios.MARINE_HZ) == ("cx2", "The Big Rig 7 can't do this: the Little Ear takes over.")
+        assert radios.pick("marine", "auto", {"cx1": None}, radios.MARINE_HZ) == (None, "The Big Rig 7 doesn't give its sound to this device.")
+        assert radios.pick("marine", "auto", {**both, "rtlsdr": None}, radios.MARINE_HZ)[0] == "rtlsdr" and radios.receivers({**both, "rtlsdr": None}) == {"rtlsdr": None}
+        radios.silent.clear()
         s = {"radios": {"listen": "cx2", "bands": "cx9", "look": "cx1"}, "antennas": {"cx1": {"kind": "hf"}}}
         assert radios.choice(s, "listen") == "cx2" and radios.choice(s, "bands") == "auto" and radios.choice(s, "look") == "auto"
         there = {"rtlsdr": [(24, 1766)], "cx1": radios.reach(s, "cx1", [(0.1, 60), (100, 180)]), "cx2": None}

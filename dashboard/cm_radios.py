@@ -9,6 +9,7 @@ import rounds
 import tips
 from cm_radio import block, sheet, take
 from ui import L, button, clear, hbox, keyboard_on_focus, toggle_group, vbox
+from upright import Columns
 
 STEPS = [("short", "In short"), ("have", "Radios and antennas"), ("connect", "Connect a radio"), ("who", "Who does what"), ("rounds", "Rounds"), ("tips", "Suggestions")]
 SAYS = {
@@ -50,7 +51,8 @@ def in_short(settings, there, sea):
         r = radios.pick(task, want, there, hz=radios.MARINE_HZ if task == "marine" else None, others=others)[0]
         if r:
             does[r].append(w)
-    can = {j: radios.pick("marine" if j == "marine" else "follow", radios.choice(settings, "marine" if j == "marine" else "follow"), there,
+    own = radios.receivers(there)
+    can = {j: radios.pick("marine" if j == "marine" else "follow", radios.choice(settings, "marine" if j == "marine" else "follow"), own,
                           radios.MARINE_HZ if j == "marine" else rounds.JS8[0] if j == "js8" else (settings.get("rounds_channel") or {}).get("hz") if j == "channel" else None,
                           j if j in radios.JOB_HZ else None, others)[0] for j in (*rounds.STAY, "js8", "channel")}
     can = {j: r for j, r in can.items() if r and (j != "channel" or settings.get("rounds_channel"))}
@@ -93,7 +95,7 @@ class RadiosPage:
         self.rounds_rest_box.set_margin_top(18)
         for w in (now, self.rounds_hops_box):
             w.set_hexpand(True)
-        self.ra_steps.add_named(hbox(now, self.rounds_hops_box, spacing=48, homogeneous=True), "rounds")
+        self.ra_steps.add_named(Columns(now, self.rounds_hops_box, spacing=48, homogeneous=True), "rounds")
         self.ra_steps.add_named(self.ra_tips(), "tips")
         self.ra_pick = toggle_group(STEPS, None, self.ra_show)
         self.ra_say = L("", "body", hexpand=True)
@@ -185,7 +187,7 @@ class RadiosPage:
         self.ra_next_tips = vbox(spacing=6)
         left = vbox(*rows, spacing=8)
         left.set_size_request(560, -1)
-        return hbox(left, block("Coming up", self.ra_next_tips, hexpand=True), spacing=40)
+        return Columns(left, block("Coming up", self.ra_next_tips, hexpand=True), spacing=40)
 
     def on_tip_set(self, key, on):
         self.settings.setdefault("tips", {})[key] = on

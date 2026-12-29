@@ -11,7 +11,8 @@ radio, books. Made for touch, and made to work **without internet**.
 - **Coast radio:** NAVTEX messages and weather fax charts straight from the air, with the stations and times of the Canadian Coast Guard. Needs a
   shortwave receiver, or a connected radio that passes on its sound. So far tried with made-up signals only.
 - **Library:** Wikipedia and hundreds of other books from Kiwix in every language, and your own maps and documents. A car stuck in snow, water on the road, lightning on the water: what to do, word for word from official pages, by a tap or a question.
-- **Radio, if you have one:** receivers from RTL-SDR to HackRF and Malachite, APRS, frequencies, shortwave predictions.
+- **Radio, if you have one:** receivers from RTL-SDR to HackRF and Malachite, APRS, frequencies, shortwave predictions, satellite passes with the
+  frequency following the Doppler shift.
 - **Logbook** that can be merged with other full copies: nothing twice, and what was deleted can be put back. Reads and writes ADIF.
 - **Mesh radios:** Meshtastic and MeshCore, both at the same time, by USB, Wi-Fi or Bluetooth.
 - **Any other radio:** a small program of its own can bring it to the Radio page, which then shows what that radio can do. This is new and has
@@ -40,6 +41,8 @@ Open-Meteo; tides by the Canadian Hydrographic Service.
 The script says which packages are missing and offers to install them (Arch, Debian and Ubuntu, Fedora). Nothing outside your home folder
 is changed without asking. It needs GTK 4 with libadwaita 1.7 or newer: Debian 13, Ubuntu 25.04, Fedora 42, a current Arch, or anything newer; and 4 GB of memory.
 
+It is made for a screen on its side, 1280 by 800 points or more. Held upright it works from 800 points of width; that is new, and tried on a made-up screen only.
+
 It was made on an Arch-based Linux with KDE Plasma and Wayland, and is used every day there. On Debian 13, Ubuntu 26.04 and Fedora 44 it was installed fresh, started,
 and its tests were run; not yet on a real device with one of these, with its GPS, sound and radios. TabKeys needs a desktop that lets a keyboard lie over other
 windows: KDE Plasma, Sway and Hyprland do, GNOME doesn't.
@@ -65,6 +68,9 @@ The topographic maps of Finland and Denmark are free, but their offices want you
 
 You find it again under System, Downloads, Set up. Something missing for your region? The key **Something missing?** on those pages
 opens a request here with the details filled in.
+
+**Something doesn't work?** System, Settings, Version, **Report a problem**. It opens a report here that you read and send yourself. If you leave the switch on,
+technical details go along: the version, the system, and where in the program it failed. No position, no names of your files, no call sign; you can read it all first.
 
 ## Updating
 

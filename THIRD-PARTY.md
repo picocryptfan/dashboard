@@ -11,6 +11,8 @@
 - `dashboard/mapstyle.py`: the colours follow those of Organic Maps, Apache License 2.0
 - `dashboard/world.npz`: made from Natural Earth, public domain
 - `dashboard/marine_zones.json`: outlines of the marine forecast areas, data source: Environment and Climate Change Canada
+- `dashboard/towns.csv`: the cities, towns and villages of Canada, from the Canadian Geographical Names Database. Contains information licensed
+  under the Open Government Licence - Canada
 
 Not in this folder, but used when they are installed, and the reason why version 3 of the GPL fits: Piper (GPL 3 or later), the Meshtastic
 library (GPL 3) and PyQt6 for the TabKeys tray icon (GPL 3). The MeshCore library is under the MIT licence.

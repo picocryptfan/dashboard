@@ -95,8 +95,8 @@ def contents(home=HOME):
     return out
 
 
-def copy_of(path, tmp):
-    """A whole copy of a file; of a database also when something is being written to it right now."""
+def copy_of(path, tmp, damaged=False):
+    """A whole copy of a file; of a database also when something is being written to it right now. damaged: one that can't be read any more is copied as it lies there."""
     to = os.path.join(tmp, "part")
     if os.path.exists(to):
         os.unlink(to)
@@ -104,9 +104,14 @@ def copy_of(path, tmp):
         a, b = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=20), sqlite3.connect(to)
         try:
             a.backup(b)
+            return to
+        except sqlite3.DatabaseError as e:
+            if not damaged or isinstance(e, sqlite3.OperationalError):       # Operational: busy, or the disk is full
+                raise
         finally:
             a.close()
             b.close()
+        shutil.copyfile(path, to)
     else:
         shutil.copyfile(path, to)
     return to
@@ -128,15 +133,16 @@ def count(home):
     try:
         db = sqlite3.connect(f"file:{home}/{OURS}/logbook.db?mode=ro", uri=True)
         table = db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'q%'").fetchone()
-        contacts = db.execute(f'SELECT count(*) FROM "{table[0]}"').fetchone()[0] if table else 0
+        marks = table and any(c[1] == "gone" for c in db.execute(f'PRAGMA table_info("{table[0]}")'))         # deleted ones stay in it as marks
+        contacts = db.execute(f'SELECT count(*) FROM "{table[0]}"' + (" WHERE gone=0" if marks else "")).fetchone()[0] if table else 0
         db.close()
     except sqlite3.Error:
         contacts = 0
     return {"waypoints": items("waypoints.json"), "marks": items("hazards.json"), "areas": items("areas.json"), "contacts": contacts}
 
 
-def make(folder, home=HOME, now=None):
-    """Write a backup into a folder, read it back and compare. Returns its path."""
+def make(folder, home=HOME, now=None, damaged=False):
+    """Write a backup into a folder, read it back and compare. Returns its path. damaged: a database that is broken is no reason to stop (before a restore, which may be done because of it)."""
     now = now or datetime.datetime.now()
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"Dashboard {now:%Y-%m-%d %H.%M.%S}.zip")
@@ -147,7 +153,7 @@ def make(folder, home=HOME, now=None):
             with open(part, "wb") as f:
                 with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED) as z:
                     for name in contents(home):
-                        got = copy_of(f"{home}/{name}", tmp)
+                        got = copy_of(f"{home}/{name}", tmp, damaged)
                         sums[name] = digest(got)
                         z.write(got, name)
                     if os.path.isdir(f"{home}/{PROGRAM}/.git"):
@@ -219,14 +225,37 @@ def belongs(name):
     return bool(d) and name.lower().endswith(DIRS[d]) and ".." not in name.split("/") and "\\" not in name and "\0" not in name
 
 
+def one_log(back, now, tmp):
+    """The logbook out of a backup (back) takes in what was logged since then (now), so that no contact is lost by a restore. If that can't be done, the one out of
+    the backup is taken as it is; the other lies in "before-restore" all the same."""
+    import logbook
+    both = [os.path.join(tmp, n) for n in ("back.db", "now.db")]
+    logs = []
+    try:
+        for a, b in zip((back, now), both):
+            shutil.move(copy_of(a, tmp), b)
+            logs.append(logbook.Logbook(path=b))
+        logs[0].rejoin(logs[1])
+        logs[0].db.close()
+        with open(copy_of(both[0], tmp), "rb") as f, open(back, "r+b") as to:
+            shutil.copyfileobj(f, to)
+            to.truncate()
+            to.flush()
+            os.fsync(to.fileno())
+        return True
+    except (sqlite3.Error, OSError, ValueError, KeyError, TypeError) as e:
+        print(f"backup: the two logbooks stay apart: {type(e).__name__}: {e}")
+        return False
+
+
 def restore(path, home=HOME, keep=None):
     """Put a backup back. What is on the tablet now goes into the folder `keep` first. Tracks and exported logs that
-    aren't in the backup stay. Returns the number of files."""
+    aren't in the backup stay, and so do contacts that were logged since then. Returns the number of files."""
     info = check(path)
     names = [n for n in info["sha256"] if belongs(n)]
     if not names:
         raise Trouble("There is nothing to put back in it")
-    make(keep or f"{home}/{OURS}/before-restore", home)
+    make(keep or f"{home}/{OURS}/before-restore", home, damaged=True)
     for old in found(keep or f"{home}/{OURS}/before-restore")[3:]:
         os.unlink(old["path"])
     with zipfile.ZipFile(path) as z:
@@ -245,6 +274,10 @@ def restore(path, home=HOME, keep=None):
             for to in ready:
                 os.unlink(to + ".restored")
             raise Trouble(f"Nothing was changed: {e.strerror or e}") from e
+        log = f"{home}/{OURS}/logbook.db"
+        if log in ready and os.path.exists(log):
+            with tempfile.TemporaryDirectory() as tmp:
+                one_log(log + ".restored", log, tmp)
         for to in ready:
             for old in ("-wal", "-shm", "-journal"):        # leftovers of the database that is being replaced
                 if to.endswith(".db") and os.path.exists(to + old):

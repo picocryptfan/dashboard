@@ -385,6 +385,7 @@ def get(name, kind, say=say):
         import places_fetch
         say(f"{title}: downloading")
         places_fetch.main(west_first(r["box"]), "region")
+        places_fetch.towns(west_first(r["box"]))
         say(f"{title}: building the search (about 10 minutes)")
         places_build.main()
         return f"{title}: saved"

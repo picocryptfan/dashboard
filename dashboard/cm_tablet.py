@@ -32,6 +32,7 @@ from page_downloads import gb
 from page_gps import PARKED_M, SYSTEMS, prn
 from page_system import SERVICES
 from ui import HOME, L, button, clear, hbox, heater, keyboard_on_focus, plasma, steady, tabkeys, toggle_group, two_taps, vbox
+from upright import Columns
 
 HOT = 90                # °C: from here on the processor slows itself down
 SHAPES = {0: "round", 1: "diamond", 6: "square"}        # GPS, WAAS, GLONASS
@@ -144,7 +145,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
                 two_taps(b, "Sure?", self.win_close)
             keys.attach(b, i % 2, i // 2, 1, 1)
         tablet = block("This device", keys, spacing=6)
-        return sheet(hbox(battery, heat, plugged, homogeneous=True, spacing=32), hbox(trip, behind, tablet, homogeneous=True, spacing=32, vexpand=True), spacing=10)
+        return sheet(hbox(battery, heat, plugged, homogeneous=True, spacing=32), Columns(trip, behind, tablet, homogeneous=True, spacing=32, vexpand=True), spacing=10)
 
     def win_close(self):
         self.win.close()
@@ -226,7 +227,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         back = button("Go back the way I came", self.on_way_back, "key", "undo")
         back.set_hexpand(True)
         right = vbox(block("Way of moving", self.g_mode, self.g_mode_lbl, spacing=6), rows, self.g_phone_lbl, self.g_share_lbl, self.g_path_lbl, Gtk.Box(vexpand=True), hbox(back, self.g_erase, spacing=8), spacing=8)
-        return sheet(hbox(self.g_level, self.g_why, spacing=16), hbox(left, column(420, right), spacing=32, vexpand=True), spacing=8)
+        return sheet(hbox(self.g_level, self.g_why, spacing=16), Columns(left, column(420, right), spacing=32, vexpand=True), spacing=8)
 
     def show_gps(self):
         super().show_gps()
@@ -406,7 +407,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         self.dl_note.set_hexpand(True)
         get = hbox(vbox(L("Get maps", "num", wrap=False), L("See what is missing, tap to download", "sm", wrap=False, ellipsize=3), spacing=0, hexpand=True, valign=Gtk.Align.CENTER),
                    *(button(g, lambda g=g: self.dl_regions(g), "key small main") for g in regions.groups()), spacing=8, cls="block")
-        main = sheet(hbox(column(470, block("Fetching", fitted(rows), vexpand=True)), vbox(get, saved, block("Space used", self.cm_sizes, spacing=2), spacing=14), spacing=32, vexpand=True))
+        main = sheet(Columns(column(470, block("Fetching", fitted(rows), vexpand=True)), vbox(get, saved, block("Space used", self.cm_sizes, spacing=2), spacing=14), spacing=32, vexpand=True))
         self.dl_views = Gtk.Stack(hexpand=True, vexpand=True, vhomogeneous=False)
         self.dl_views.add_named(main, "here")
         return self.dl_views
@@ -646,7 +647,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         left = block("Backup on a USB stick", self.s_backup, hbox(self.s_save_btn, self.s_back_btn, homogeneous=True, spacing=8), spacing=14)
         kept = vbox(*(L(t, "body") for t in ("Marks on the map, area alerts and marked dangers", "Tracks and trails, and the trip counter", "The amateur log, saved frequencies and signals, mesh messages", "The settings, and the dashboard program itself")), spacing=6)
         right = block("What is kept", kept, L("Maps, charts, books and sound recordings are not in it: they are large, and maps and books can be fetched again. The path of where the device has been stays on the device. Restoring keeps a copy of what was on the device before, so it can be undone.", "sm"), spacing=14, hexpand=True)
-        return sheet(hbox(column(470, left), right, spacing=32))
+        return sheet(Columns(column(470, left), right, spacing=32))
 
     # ------------------------------------------------------------------ Long trip mode (page_saver.py)
     def saver_row(self):
@@ -668,7 +669,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
                      block("Watch and save", self.cam_info, self.cam_last_btn), block("Kept", fitted(self.cam_files), vexpand=True), spacing=9, hexpand=True)
         left.append(block("At night, turned up", self.cam_dark))
         left.append(hbox(L("Keep a hard bump by itself", "body", hexpand=True), self.cam_bump, spacing=8))
-        return sheet(hbox(column(640, left), right, spacing=32))
+        return sheet(Columns(column(640, left), right, spacing=32))
 
     # ------------------------------------------------------------------ the words for a distress call
     def show_boat_words(self):

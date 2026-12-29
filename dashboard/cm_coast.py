@@ -22,6 +22,7 @@ from cm_radio import block, column, fitted, sheet
 from connectors import number
 from page_sdr import ago
 from ui import L, button, clear, dropdown, hbox, steady, toggle_group, vbox
+from upright import Columns
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 NAVTEX_HZ = [(518_000, "518"), (490_000, "490"), (4_209_500, "4209.5")]
@@ -79,7 +80,7 @@ class CoastPage:
         right = vbox(hbox(vbox(self.co_name, self.co_more, spacing=0, hexpand=True), self.co_map, spacing=12), self.co_stack, spacing=8, hexpand=True)
         self.co_fill_choice()
         self.co_fill()
-        page = sheet(hbox(column(330, left), column(270, block("Received", fitted(self.co_list))), right, spacing=26, vexpand=True))
+        page = sheet(Columns(column(330, left), column(270, block("Received", fitted(self.co_list))), right, spacing=26, vexpand=True))
         page.connect("map", lambda *_: self.co_run(True))
         page.connect("unmap", lambda *_: self.co_run(False))
         return page

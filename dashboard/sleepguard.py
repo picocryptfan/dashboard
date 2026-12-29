@@ -8,6 +8,31 @@ from gi.repository import Gio, GLib
 LOGIN = ("org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager")
 
 
+def inhibit(bus, what, why, mode):
+    """Gives the number of an open file: closed, it is over."""
+    answer, fds = bus.call_with_unix_fd_list_sync(
+        *LOGIN, "Inhibit", GLib.Variant("(ssss)", (what, "Dashboard", why, mode)), GLib.VariantType("(h)"), Gio.DBusCallFlags.NONE, 2000, None, None)
+    return fds.get(answer.unpack()[0])
+
+
+class Awake:
+    """No sleep at all while a radio must not be left alone, as when its firmware is being written."""
+    def __init__(self, bus=None):
+        self.bus, self.fd = bus, None
+
+    def needed(self, why):
+        """why: in words, or "" when it is over."""
+        if why and self.fd is None:
+            try:
+                self.bus = self.bus or Gio.bus_get_sync(Gio.BusType.SYSTEM)
+                self.fd = inhibit(self.bus, "sleep:idle", why, "block")
+            except GLib.Error:                  # a system without logind
+                pass
+        elif not why and self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+
 class SleepGuard:
     """quiet(): ends all sending; it may take a moment and runs in a thread of its own."""
     def __init__(self, quiet, bus=None):
@@ -30,10 +55,9 @@ class SleepGuard:
 
     def take(self):
         try:
-            answer, fds = self.bus.call_with_unix_fd_list_sync(
-                *LOGIN, "Inhibit", GLib.Variant("(ssss)", ("sleep", "Dashboard", "Ends any sending of a radio first", "delay")), GLib.VariantType("(h)"), Gio.DBusCallFlags.NONE, 2000, None, None)
+            fd = inhibit(self.bus, "sleep", "Ends any sending of a radio first", "delay")
             self.let_go()
-            self.fd = fds.get(answer.unpack()[0])
+            self.fd = fd
         except GLib.Error:
             pass
 

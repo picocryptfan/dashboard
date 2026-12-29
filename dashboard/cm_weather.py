@@ -20,6 +20,7 @@ from icons import sym
 from look import write
 from page_weather import HourlyChart, TideChart, iso_local, moon_phase
 from ui import L, clear, hbox, typing_popover, vbox
+from upright import Columns
 
 WINDS = {p: i * 22.5 for i, p in enumerate("N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW".split())}
 NAMES = dict(zip(("N", "NE", "E", "SE", "S", "SW", "W", "NW"), ("North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest")))
@@ -68,7 +69,7 @@ class Hours(HourlyChart):
             return left + (t - t0) / (t1 - t0) * (w - left - right)
         foot = h - 74                       # below it the wind
         base = foot - 6                     # the bars stand on it
-        top, low = 56, base - 62
+        top, low = 56, base - (78 if max(x.get("pop") or 0 for x in hours) > 70 else 62)       # the figure above the highest bar needs its place
         if self.pos:
             for a, b in nights(self.pos, t0, t1):
                 cr.set_source_rgba(*ink2, 0.13)
@@ -96,7 +97,8 @@ class Hours(HourlyChart):
         for x in hours:
             if x.get("pop"):
                 cr.set_source_rgb(*info)
-                cr.rectangle(X(x["t"]) - each * 0.42, base - 54 * x["pop"] / 100, each * 0.84, 54 * x["pop"] / 100)
+                a, b = max(left, X(x["t"]) - each * 0.42), min(w - right, X(x["t"]) + each * 0.42)
+                cr.rectangle(a, base - 54 * x["pop"] / 100, b - a, 54 * x["pop"] / 100)
                 cr.fill()
         if any(x.get("pop") for x in hours):
             most = max(hours, key=lambda x: x.get("pop") or 0)
@@ -379,7 +381,7 @@ class ChartWeather(CoastPage):
         self.cm_day_row = Gtk.Box(homogeneous=True, css_classes=["days"])
         self.cm_day_text = L("", "body", valign=Gtk.Align.START, height_request=72)
         ahead = block("Next 24 hours", self.cm_hours, right=L("°C, chance of rain or snow, wind in km/h", "sm", wrap=False), hexpand=True, vexpand=True)
-        return vbox(self.cm_warn, sheet(hbox(column(290, now), vbox(ahead, self.cm_day_row, self.cm_day_text, spacing=10, hexpand=True), spacing=28, vexpand=True)), spacing=0)
+        return vbox(self.cm_warn, sheet(Columns(column(290, now), vbox(ahead, self.cm_day_row, self.cm_day_text, spacing=10, hexpand=True), spacing=28, vexpand=True)), spacing=0)
 
     def fill_weather(self, d, alerts):
         self.cm_source = d.get("source") or "Environment Canada"
@@ -415,7 +417,7 @@ class ChartWeather(CoastPage):
         first = None
         for i, day in enumerate(self.cm_days):
             p = day[0]
-            temps = hbox(*(L(f"{q['temp']}°".replace("-", "−"), "num l" if q is p else "num l late", wrap=False) for q in day if q.get("temp") is not None), spacing=6)
+            temps = hbox(*(L(f"{q['temp']}°".replace("-", "−"), "num l" if q is p else "num m late", wrap=False) for q in day if q.get("temp") is not None), spacing=4)
             b = Gtk.ToggleButton(child=vbox(L(p["name"], "num s", wrap=False, ellipsize=3), hbox(Gtk.Image(icon_name=sym(sign(p.get("short") or p.get("text"), p.get("cls") == "low")), pixel_size=28), temps, spacing=8),
                                             L(p.get("short") or "", "sm", wrap=False, ellipsize=3), spacing=3))
             if first:
@@ -442,7 +444,7 @@ class ChartWeather(CoastPage):
         self.cm_alerts = []
         left = block("In force", fitted(self.cm_alert_list))
         right = vbox(self.cm_alert_title, self.cm_alert_where, fitted(self.cm_alert_text), spacing=6, cls="block", hexpand=True)
-        return sheet(hbox(column(430, left), right, spacing=32, vexpand=True))
+        return sheet(Columns(column(430, left), right, spacing=32, vexpand=True))
 
     def fill_warnings(self, alerts):
         self.cm_alerts = alerts
@@ -503,7 +505,7 @@ class ChartWeather(CoastPage):
         self.vhf_list.set_column_homogeneous(True)
         heard = block("Heard on the radio", self.vhf_lbl, self.vhf_btn, self.vhf_nav, fitted(self.vhf_list), spacing=10, margin_top=12, margin_bottom=12, margin_end=20, margin_start=20)
         left = Gtk.ScrolledWindow(child=self.cm_zones, hscrollbar_policy=Gtk.PolicyType.NEVER, width_request=212)
-        return hbox(left, vbox(fitted(self.cm_zone_text), cls="middle", hexpand=True), column(420, heard), spacing=0)
+        return Columns(hbox(left, vbox(fitted(self.cm_zone_text), cls="middle", hexpand=True), spacing=0), column(420, heard), spacing=0)
 
     def fill_marine(self, d):
         self.cm_marine = d.get("marine", [])
@@ -549,7 +551,7 @@ class ChartWeather(CoastPage):
         now = block("Tide now", hbox(self.cm_tide_now, L("m", "unit", wrap=False, valign=Gtk.Align.END, margin_bottom=12), spacing=6), self.cm_tide_way, self.cm_tide_where, spacing=4)
         two = block("Two days", self.cm_tide, right=L("Metres above chart datum: add it to the depth on the chart", "sm", wrap=False), hexpand=True, vexpand=True)
         below = hbox(block("Highs and lows", self.cm_tide_rows), block("Sun", self.cm_sun_rows), block("Moon", hbox(self.cm_moon, self.cm_moon_text, spacing=16)), spacing=32, homogeneous=True)
-        return sheet(hbox(column(268, now), two, spacing=32, vexpand=True), below, spacing=14)
+        return sheet(Columns(column(268, now), two, spacing=32, vexpand=True), below, spacing=14)
 
     def fill_tides_sun(self, pos):
         super().fill_tides_sun(pos)

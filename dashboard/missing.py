@@ -1,6 +1,6 @@
 """Something missing? What people would like to have (a region, a map, a book, a program) goes to the project's page on GitHub as an
 issue. Here it is only written: the page opens in the browser with everything filled in, and nothing is sent before the person sends it
-there. Without internet it is kept, and can be opened later. Nothing about the device or its position goes along."""
+there. Without internet it is kept, and can be opened later. Nothing about the position goes along; with a problem the technical details can (crashnote.py)."""
 import os
 import time
 import urllib.parse
@@ -13,11 +13,11 @@ KINDS = {"region": "A region", "map": "A map or chart", "data": "House numbers o
 MOST = 1500                     # letters: longer addresses are refused by some browsers
 
 
-def written(kind, where, words, link=""):
+def written(kind, where, words, link="", details=""):
     """(title, text) of the request."""
     words, link = " ".join(words.split())[:MOST], link.strip()[:300]
     title = f"{'Problem' if kind == 'wrong' else 'Missing'}: {words[:70]}" + (f" ({where})" if where else "")
-    lines = [f"**What:** {KINDS[kind]}", f"**Where in the dashboard:** {where or 'not said'}", "", words, *(["", f"**Known source:** {link}"] if link else [])]
+    lines = [f"**What:** {KINDS[kind]}", f"**Where in the dashboard:** {where or 'not said'}", "", words, *(["", f"**Known source:** {link}"] if link else []), *(["", "```", details.replace("```", ""), "```"] if details else [])]
     return title, "\n".join(lines)
 
 
@@ -25,7 +25,7 @@ def address(request):
     """The page on GitHub with the request filled in, or None as long as the project has no page."""
     if not PROJECT.startswith("https://"):
         return None
-    title, text = written(request["kind"], request["where"], request["words"], request.get("link", ""))
+    title, text = written(request["kind"], request["where"], request["words"], request.get("link", ""), request.get("details", ""))
     return f"{PROJECT.rstrip('/')}/issues/new?" + urllib.parse.urlencode({"title": title, "body": text})
 
 
@@ -34,8 +34,8 @@ def kept():
     return store.read_json(FILE, [])
 
 
-def keep(kind, where, words, link=""):
-    r = {"kind": kind, "where": where, "words": words.strip(), "link": link.strip(), "at": int(time.time())}
+def keep(kind, where, words, link="", details=""):
+    r = {"kind": kind, "where": where, "words": words.strip(), "link": link.strip(), "at": int(time.time()), **({"details": details} if details else {})}
     store.write_json(FILE, [*kept(), r][-50:])
     return r
 

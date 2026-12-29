@@ -12,7 +12,9 @@ import numpy as np
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Graphene, Gsk, Gtk
 
 import freqdb
+import doppler
 import look
+import radios
 import sdr_banks
 import sdr_dsp
 import sdr_jobs
@@ -26,6 +28,7 @@ from icons import sym
 from page_sdr import DECODER_APPS, JOBS, TX_PRESETS, PortaMirror, Waterfall
 from sdr_ui import RANGE_PRESETS
 from ui import L, button, channel_button, clear, dropdown, hbox, icon_button, keyboard_on_focus, steady, toggle_group, two_taps, vbox
+from upright import Column, Columns
 
 MODES = [("fm", "FM"), ("am", "AM"), ("wbfm", "WFM"), ("usb", "USB"), ("lsb", "LSB")]
 SERVICES = (("Marine Ch ", "Marine", ""), ("Ch ", "Marine", ""), ("CB ", "CB", "CB "), ("FRS/GMRS ", "FRS, GMRS", "FRS "), ("NOAA WX", "Weather", "WX"), ("MURS ", "MURS", "MURS "))
@@ -79,7 +82,7 @@ def sheet(*parts, **kw):
 
 def column(width, child):
     """Exactly this wide, however long the texts in it are."""
-    return Adw.Clamp(child=child, maximum_size=width, tightening_threshold=width, width_request=width, hexpand=False)
+    return Column(width, child)
 
 
 def fitted(child):
@@ -590,6 +593,7 @@ class ChartRadio(SignalCard):
     def build_sdr_page(self):
         first = super().build_sdr_page()        # makes all the parts; its own page isn't used, only kept until they are taken out
         self.cm_pass, self.cm_running, self.cm_editing = None, "off", False
+        self.cm_follow, self.cm_follow_dev, self.cm_follow_tick = None, None, 0         # doppler.Follower while a radio follows a satellite, which radio, its timer
         self.cm_ends["sdr"] = self.cm_receivers()
         self.cm_pages.update(scan=self.scan_page(), decode=self.decode_page(), sats=self.sats_page(), tx=self.tx_page(), portapack=self.portapack_page(), radios=self.radios_page())
         for name in ("scan", "decode", "sats", "radios"):
@@ -663,7 +667,7 @@ class ChartRadio(SignalCard):
             self.cm_beside_stack.add_named(p, name)
         self.wf.on_mark = self.on_signal_mark
         left = vbox(head, take(self.wf), bar, self.rewind_row(), controls, spacing=0, hexpand=True)
-        return hbox(left, self.cm_beside_stack, spacing=0)
+        return Columns(left, self.cm_beside_stack, spacing=0)
 
     def cm_beside(self, name):
         self.cm_beside_stack.set_visible_child_name(name)
@@ -834,7 +838,7 @@ class ChartRadio(SignalCard):
         right.add_named(recs, "recs")
         right.add_named(fitted(params), "params")
         settings.connect("toggled", lambda b: right.set_visible_child_name("params" if b.get_active() else "recs"))
-        return sheet(top, now, self.rewind_row(), hbox(hits, right, spacing=32, homogeneous=True, vexpand=True), spacing=8)
+        return sheet(top, now, self.rewind_row(), Columns(hits, right, spacing=32, homogeneous=True, vexpand=True), spacing=8)
 
     def _tick(self):
         super()._tick()
@@ -864,7 +868,7 @@ class ChartRadio(SignalCard):
         left = block("Decoders", tasks, hbox(L("Frequency for the last three", "lb", wrap=False, hexpand=True), self.dec_freq, L("MHz", "unit", wrap=False)), spacing=4)
         middle = block("Messages", fitted(take(self.sdr_dec_list)), hexpand=True)
         right = block("Sensors heard", fitted(take(self.sens_list)))
-        return sheet(hbox(column(392, left), middle, column(360, right), spacing=28, vexpand=True))
+        return sheet(Columns(column(392, left), middle, column(360, right), spacing=28, vexpand=True))
 
     def cm_task(self, job, needs):
         if self.cm_running == job:
@@ -881,12 +885,12 @@ class ChartRadio(SignalCard):
         css(take(self.sat_lbl), "sm")
         left = block("Next 24 hours", fitted(self.sat_list), self.sat_lbl, hexpand=True)
         self.cm_sky, self.cm_sat_name = Sky(), L("", "name", wrap=False, ellipsize=3)
-        self.cm_sat_facts = Gtk.Grid(column_spacing=18, row_spacing=4)
+        self.cm_sat_facts = Gtk.Grid(column_spacing=18, row_spacing=3)
         self.cm_sat_listen = button("Listen", self.cm_sat_go, "key main", "play_arrow-fill")
         show = button("On the map", lambda: (self.set_layer("sats", True), self.go_page("map")), "key", "map")
         keys = hbox(self.cm_sat_listen, show, spacing=8, homogeneous=True)
         right = vbox(self.cm_sat_name, self.cm_sky, self.cm_sat_facts, keys, spacing=8, cls="block")
-        return sheet(hbox(left, column(460, right), spacing=32, vexpand=True))
+        return sheet(Columns(left, column(460, right), spacing=32, vexpand=True))
 
     def fill_sats(self, passes):
         if not self.me or not self.sattrack:
@@ -918,6 +922,9 @@ class ChartRadio(SignalCard):
     def cm_show_pass(self, found):
         self.cm_pass = s, p = found
         name, _id, mhz, mode, note, action = s.meta
+        live = p["aos"] <= time.time() <= p["los"]
+        first, last = (mhz * 1e6 * s.shift(p[k], *self.me) for k in ("aos", "los"))
+        shift = doppler.words(mhz * 1e6 * s.shift(time.time(), *self.me), mhz) + " now" if live else f"from {first / 1000:+.1f} to {last / 1000:+.1f} kHz".replace("-", "−")
         n, now = 40, time.time()
         way = [s.look(p["aos"] + (p["los"] - p["aos"]) * i / n, *self.me)[:2] for i in range(n + 1)]
         self.cm_sky.show(way, s.look(now, *self.me)[:2] if p["aos"] <= now <= p["los"] else None)
@@ -928,21 +935,86 @@ class ChartRadio(SignalCard):
             return time.strftime("%H:%M", time.localtime(t))
         for i, (k, v) in enumerate((("Rises", f"{clock(p['aos'])}, {compass_point(p['aos_az'])}"), ("Highest", f"{clock(p['tca'])}, {p['max_el']:.0f}°"),
                                     ("Sets", f"{clock(p['los'])}, {compass_point(p['los_az'])}"), ("Lasts", f"{(p['los'] - p['aos']) / 60:.0f} minutes"),
-                                    ("Listen on", f"{mhz:.3f} MHz, {mode}"), ("Note", note))):
+                                    ("Listen on", f"{mhz:.3f} MHz, {mode}"), ("Doppler", shift), ("Note", note))):
             self.cm_sat_facts.attach(L(k, "lb", wrap=False, valign=Gtk.Align.START, width_request=70), 0, i, 1, 1)
             self.cm_sat_facts.attach(L(v, "body", hexpand=True, wrap=False, ellipsize=3, tooltip_text=v), 1, i, 1, 1)
-        self.cm_word(self.cm_sat_listen, "SatDump" if not action and "SatDump" in note else "Listen", "play_arrow-fill")
+        follows = self.cm_follow and self.cm_follow.name == name
+        self.cm_word(self.cm_sat_listen, "SatDump" if not action and "SatDump" in note else "Stop following" if follows else "Listen", "stop-fill" if follows else "play_arrow-fill")
         self.cm_sat_listen.set_sensitive(bool(action) or "SatDump" in note)
         for r in kids(self.sat_list):
             (r.add_css_class if getattr(r, "found", None) is found else r.remove_css_class)("on")
 
     def cm_sat_go(self):
-        _name, _id, mhz, _mode, _note, action = self.cm_pass[0].meta
-        if action:
-            self.go_page("sdr")
-            self.on_listen(int(mhz * 1e6), action)
-        else:
+        s, p = self.cm_pass
+        name, _id, mhz, _mode, _note, action = s.meta
+        if not action:
             self.on_decoder_app("satdump-ui")
+            return
+        if self.cm_follow and self.cm_follow.name == name:
+            self.cm_follow = None
+            self.toast(f"{name} isn't followed any more. The radio stays where it is.")
+            self.cm_show_pass(self.cm_pass)
+            return
+        hz = int(mhz * 1e6)
+        soon = p["aos"] - doppler.EARLY < time.time() < p["los"]
+
+        def go(dev):
+            self.go_page("sdr")
+            if not soon or not dev:
+                self.on_listen(hz, action, dev)
+                return
+            f = doppler.Follower(name, lambda t: s.shift(t, *self.me), p["aos"], p["los"], hz, action, lambda to: self.cm_sat_tune(dev, to, action),
+                                 5 if dev in radios.connected else 12, 4000 if dev in radios.SDR else None)
+            self.cm_follow = None               # another satellite until now
+            f.go(time.time())                   # the first time as any other channel: sound, page and all
+            if dev not in radios.SDR:
+                self.toast(f"The radio follows {name} until it sets. Turn its knob, and it stops." if action == "fm" else
+                           f"The radio follows {name} until it sets. Turn its knob to a station, and that one is followed.")
+            elif action != "fm":                # a receiver starts anew at each tuning: with SSB that would be all the time
+                return
+            self.cm_follow, self.cm_follow_dev = f, dev
+            if not self.cm_follow_tick:
+                self.cm_follow_tick = GLib.timeout_add(1000, steady(self.cm_sat_follow))
+        if self.radio_ask("listen", hz, go):
+            return
+        go(self.radio_for("listen", hz))
+
+    def cm_sat_tune(self, dev, hz, mode):
+        """The first time like any channel that is tapped; from then on quietly."""
+        if not self.cm_follow:
+            self.on_listen(hz, mode, dev)
+        elif dev == "rig":
+            self.rig.set_freq(hz)
+        elif dev in radios.connected:
+            r = self.cx_radio(dev)
+            if r:
+                r.tune(hz)
+        else:
+            self.sdr_listen(hz, mode, dev=dev)
+
+    def cm_sat_where(self, dev):
+        """(where this radio is or None, whether it sends)"""
+        if dev == "rig":
+            return self.rig.freq, False         # it isn't tuned while it sends: Rig.tune looks itself
+        if dev in radios.connected:
+            r = self.cx_radio(dev)
+            return (r.state.get("hz") or None, r.sending) if r else (None, False)
+        c = self.ls_cur
+        return (c["hz"] if c and c.get("dev") == dev and (self.ls_on or self.sdr_changing) else None), False
+
+    def cm_sat_follow(self):
+        f = self.cm_follow
+        if not f or not self.me:
+            self.cm_follow, self.cm_follow_tick = None, 0
+            return False
+        why = f.tick(time.time(), *self.cm_sat_where(self.cm_follow_dev))
+        if why:
+            self.cm_follow = None
+            if self.cm_follow_dev not in radios.SDR or time.time() > f.sets:        # a receiver that was stopped by a tap needs no words
+                self.toast(why)
+        if self.cm_pass and self.stack.get_visible_child_name() == "sats":
+            self.cm_show_pass(self.cm_pass)
+        return True
 
     # ------------------------------------------------------------------ Transmit
     def tx_page(self):
@@ -968,7 +1040,7 @@ class ChartRadio(SignalCard):
         self.ptt_btn.set_hexpand(True)
         self.cm_tx_line = Gtk.Box(css_classes=["on-air"], visible=False)
         follow(self.tx_stop_btn, "sensitive", self.cm_tx_line.set_visible)
-        page = sheet(hbox(head, Gtk.Box(hexpand=True), presets, spacing=16), self.tx_lbl, hbox(vbox(power, test, spacing=10), vbox(morse, aprs, spacing=10), spacing=32, homogeneous=True, vexpand=True),
+        page = sheet(hbox(head, Gtk.Box(hexpand=True), presets, spacing=16), self.tx_lbl, Columns(vbox(power, test, spacing=10), vbox(morse, aprs, spacing=10), spacing=32, homogeneous=True, vexpand=True),
                      L("Any frequency from 1 MHz to 6 GHz. Outside the amateur bands use a dummy load. The HackRF has strong harmonics: put a band-pass filter before any antenna.", "sm"),
                      hbox(self.ptt_btn, self.tx_stop_btn, spacing=12), spacing=5)
         page.set_vexpand(True)
@@ -988,7 +1060,7 @@ class ChartRadio(SignalCard):
                     hbox(button("Send GPS and time", self.on_pp_sync, "key", "satellite_alt"), button("HackRF mode", self.on_pp_hackrf, "key"), spacing=8, homogeneous=True),
                     tick_row("Show its screen live", self.pp_live_switch), self.pp_lbl, spacing=10)
         css(self.pp_lbl, "sm")
-        return hbox(self.pp_mirror, column(480, vbox(side, margin_start=20, margin_end=20, margin_top=8, margin_bottom=8)), spacing=0)
+        return Columns(self.pp_mirror, column(480, vbox(side, margin_start=20, margin_end=20, margin_top=8, margin_bottom=8)), spacing=0)
 
     # ------------------------------------------------------------------ Frequencies
     def build_freqs_page(self):
@@ -1022,7 +1094,7 @@ class ChartRadio(SignalCard):
         middle = vbox(head, fitted(table), hbox(self.freq_note, margin_start=14, margin_end=14, margin_top=8, margin_bottom=8, height_request=52), spacing=0, hexpand=True, cls="middle")
         self.cm_freq_box = vbox(spacing=10, margin_start=20, margin_end=20, margin_top=12, margin_bottom=12)
         self.fill_freqs()
-        return hbox(side, middle, Gtk.ScrolledWindow(child=self.cm_freq_box, hscrollbar_policy=Gtk.PolicyType.NEVER, width_request=372), spacing=0)
+        return Columns(hbox(side, middle, spacing=0), Gtk.ScrolledWindow(child=self.cm_freq_box, hscrollbar_policy=Gtk.PolicyType.NEVER, width_request=372), spacing=0, heights={1: 330})
 
     @staticmethod
     def cm_freq_setup(_f, item):
@@ -1145,7 +1217,7 @@ class ChartRadio(SignalCard):
                      fitted(vbox(self.sig_facts, self.sig_text, L("Signal Identification Wiki (sigidwiki.com), packed by the Artemis project", "sm"), spacing=10)), spacing=8, cls="block", hexpand=True)
         right.set_visible(False)                # until a signal is chosen: opening one shows its Play key
         self.sig_play.connect("notify::visible", lambda w, _p: right.set_visible(w.get_visible()))
-        return sheet(head, hbox(column(470, left), right, spacing=28, vexpand=True), spacing=10)
+        return sheet(head, Columns(column(470, left), right, spacing=28, vexpand=True), spacing=10)
 
 
 CATEGORY = dict(freqdb.CATS)

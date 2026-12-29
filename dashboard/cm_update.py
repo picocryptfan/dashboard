@@ -15,6 +15,7 @@ DAY = 86400
 
 class UpdatePage:
     up_found = None             # the newer version, when one was found
+    up_report = None            # its key; the form keeps what was typed
     up_doing = ""               # what is going on, or what came of it
 
     def settings_version(self):
@@ -26,6 +27,10 @@ class UpdatePage:
         box = getattr(self, "up_box", None)
         if not box:
             return
+        if not self.up_report:
+            self.up_report = self.missing_key("Settings", "wrong", "Report a problem")
+        elif self.up_report.get_parent():
+            self.up_report.get_parent().remove(self.up_report)
         clear(box)
         have, new, before = update.mine(), self.up_found, update.earlier()
 
@@ -33,8 +38,12 @@ class UpdatePage:
             for k in keys:
                 k.set_valign(Gtk.Align.CENTER)
             box.append(hbox(vbox(L(title, "head"), *([L(sub, "sm")] if sub else []), spacing=0, valign=Gtk.Align.CENTER, hexpand=True), *keys, spacing=12, cls="setting"))
+
+        def report():
+            row("Something is wrong?", "Say what happened. It opens as a request on the project's page on GitHub, for you to check and send.", self.up_report)
         if not have:
             row("This copy has no version number", "It is looked after by hand, so it is never changed from the internet.")
+            report()
             return
         busy = self.up_doing.endswith("…")
         look = button("Look for a newer one", self.look_for_version, "key small")
@@ -48,6 +57,7 @@ class UpdatePage:
         daily = Gtk.Switch(active=self.settings.get("look_for_updates", True), valign=Gtk.Align.CENTER)
         daily.connect("notify::active", lambda s, _p: self.keep_setting("look_for_updates", s.get_active()))
         row("Look once a day", "Asks the project's page on GitHub when there is internet. Nothing is installed without you.", daily)
+        report()
         if before and before != have and not busy:
             back = button("Go back", None, "key small")
             two_taps(back, "Tap again to go back", self.version_back)
@@ -96,6 +106,9 @@ class UpdatePage:
         if why:
             self.toast(f"Not {why}")
             return
+        self.cx_unless_busy(lambda: self.version_job_now(words, job, after), "Go on")
+
+    def version_job_now(self, words, job, after):
         self.up_doing = words
         self.show_version()
 
@@ -113,7 +126,7 @@ class UpdatePage:
             blackbox.note("update", what=words, ok=ok, said=said[:200])
             self.show_version()
             if ok:
-                if self.not_now():              # it began meanwhile: the new one comes with the next start
+                if self.not_now() or self.conn.busy():      # it began meanwhile: the new one comes with the next start
                     self.toast("Installed. It is used from the next start on.")
                 else:
                     self.start_again("Installed. The dashboard starts again.")

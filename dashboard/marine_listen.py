@@ -96,15 +96,29 @@ def only_static(x):
     return power < 1e-9 or (x ** 4).mean() / power ** 2 < 2.4
 
 
+SPEAKS = 1.5                            # speaking(): from here on it is a voice
+
+
+def speaking(x):
+    """How much a voice stands out of the noise, for sound that a radio has filtered already, where only_static() can't tell: a voice has loud moments and
+    pauses (3 and more, the clearer the more), noise and tones stay as they are (about 1.1). 0: silence, such as a closed squelch."""
+    if len(x) < RATE or not (x ** 2).mean() > 1e-9:
+        return 0.0
+    e = loudness(x - x.mean(), width=3)
+    lo, hi = np.percentile(e, (10, 90))
+    return float(min(hi / max(lo, 1e-9), 1000))
+
+
 class Voice:
     """Makes the receiver's raw output sound like a voice: marine radio boosts the high tones 6 dB per octave when
     sending, so they are turned down again here, and most of the hiss with them. Keeps going between pieces."""
 
-    def __init__(self):
+    def __init__(self, filtered=False):
+        """filtered: it comes from a radio that has done all that already."""
         high = dsp.butter(2, 250, "high", fs=RATE, output="sos")
         low = dsp.butter(6, 3300, "low", fs=RATE, output="sos")
         a = np.exp(-2 * np.pi * 300 / RATE)
-        self.sos = np.vstack([high, low, [[1 - a, 0, 0, 1, -a, 0]]])
+        self.sos = np.vstack([high, low] + ([] if filtered else [[[1 - a, 0, 0, 1, -a, 0]]]))
         self.state = np.zeros((len(self.sos), 2))
 
     def __call__(self, x):
@@ -210,6 +224,20 @@ def recording(raw):
         return True
 
 
+def hole(base, second):
+    """Sound was lost at this second of the recording. In a file of its own, for the writer has the other."""
+    with open(base + ".holes", "a") as f:
+        f.write(f"{second:.2f}\n")
+
+
+def holes(base):
+    try:
+        with open(base + ".holes") as f:
+            return [float(x) for x in f.read().split()]
+    except (OSError, ValueError):
+        return []
+
+
 def digest(info):
     words = " ".join(p["text"] for p in info["pieces"])
     issued = marine_radio.issue_time(words, datetime.fromtimestamp(info["ts"]))
@@ -222,7 +250,8 @@ def write(base):
     """Write down what is said in base.raw, while it is being recorded or afterwards. Goes on where it was if it was
     cut off (by an empty battery, say)."""
     info = store.read_json(base + ".json", {})
-    writer, voice, cut = Writer(), Voice(), Splitter()
+    ready = bool(info.get("filtered"))                  # by the radio
+    writer, voice, cut = Writer(), Voice(ready), Splitter()
     was = info["pieces"][-1]["end"] if info["pieces"] else 0
     with open(base + ".raw", "rb") as raw:
         raw.seek(round(was * RATE) * 2)
@@ -238,8 +267,9 @@ def write(base):
             for a, b, x in pieces:
                 a, b = a + was, b + was
                 sound = pcm(os.pread(raw.fileno(), len(x) * 2, round(a * RATE) * 2))        # as it was received
-                text, ok = ("", False) if only_static(sound) else writer.write(louder(x))
-                info["pieces"].append({"start": round(a, 1), "end": round(b, 1), "text": text, "ok": ok})
+                text, ok = ("", False) if (speaking(sound) < 1.3 if ready else only_static(sound)) else writer.write(louder(x))
+                torn = any(a - 0.1 <= h <= b + 0.1 for h in holes(base))        # its words may belong to two sentences
+                info["pieces"].append({"start": round(a, 1), "end": round(b, 1), "text": text, "ok": ok and not torn, **({"torn": True} if torn else {})})
                 digest(info)
                 store.write_json(base + ".json", info, precious=True)
                 if not recording(raw):
@@ -279,12 +309,12 @@ def listen_again(base, info, raw, writer):
     for r in info["reports"]:
         if unclear(r):              # from a bit earlier: its name may be what wasn't understood
             todo += [p for p in info["pieces"] if p["end"] > r["start"] - 5 and p["start"] < r["end"] and p not in todo]
-    todo.sort(key=lambda p: p["start"])
+    todo = sorted((p for p in todo if not p.get("torn")), key=lambda p: p["start"])         # what is missing doesn't come back
     for i, p in enumerate(todo):
         status(base, "writing", f"Listening again to what wasn't clear: {len(todo) - i} parts to go")
         a, before = round(p["start"] * RATE), min(RATE, round(p["start"] * RATE))       # the filter needs a run-up
         x = pcm(os.pread(raw.fileno(), (round(p["end"] * RATE) - a + before) * 2, (a - before) * 2))
-        text, ok = writer.write(louder(Voice()(x)[before:]), "small")
+        text, ok = writer.write(louder(Voice(info.get("filtered"))(x)[before:]), "small")
         if ok and text != p["text"]:
             old, was = dict(p), clearness(info)
             p.update(text=text, ok=True)
@@ -299,7 +329,7 @@ def keep_sound(base, info):
     """A small sound file with a clear voice, instead of the raw one."""
     with open(base + ".raw", "rb") as f:
         data = f.read()
-    x = louder(Voice()(pcm(data[:len(data) // 2 * 2])))
+    x = louder(Voice(info.get("filtered"))(pcm(data[:len(data) // 2 * 2])))
     r = subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "s16le", "-ar", str(RATE), "-ac", "1",
                         "-i", "-", "-c:a", "libopus", "-b:a", "24k", base + ".opus"], capture_output=True,
                        input=(x * 32767).astype("<i2").tobytes())
@@ -371,12 +401,12 @@ def nearest_site(channel):
     return min(near)[1] if near and min(near)[0] < 150 else None
 
 
-def begin(channel, site, folder=FOLDER):
+def begin(channel, site, folder=FOLDER, **more):
     """Start a broadcast: returns (its files without the ending, the open and locked .raw file)."""
     os.makedirs(folder, exist_ok=True)
     base = f"{folder}/{time.strftime('%Y%m%d-%H%M%S')}-{channel}"
     store.write_json(base + ".json", {"channel": channel, "mhz": ALL[channel], "site": site, "ts": time.time(),
-                                      "pieces": [], "reports": [], "sound": None}, precious=True)
+                                      "pieces": [], "reports": [], "sound": None, **more}, precious=True)
     raw = open(base + ".raw", "wb")
     fcntl.flock(raw, fcntl.LOCK_EX)
     return base, raw
@@ -402,6 +432,11 @@ def copy_sound(p, raw, end, tell):
             tell()
 
 
+def listening(base, where, minutes):
+    n = len([r for r in (store.read_json(base + ".json", {}) or {}).get("reports", []) if r["zone"]])
+    status(base, "listening", f"Listening to {where}: {max(0, minutes):.0f} min to go, {n} area{'s' if n != 1 else ''} so far")
+
+
 def record(dev, minutes):
     ch = best_channel(dev)
     if not ch:
@@ -415,8 +450,7 @@ def record(dev, minutes):
     end = time.time() + minutes * 60
 
     def tell():
-        n = len([r for r in store.read_json(base + ".json", {}).get("reports", []) if r["zone"]])
-        status(base, "listening", f"Listening to {where}: {max(0, end - time.time()) / 60:.0f} min to go, {n} areas so far")
+        listening(base, where, (end - time.time()) / 60)
     p = receiver(dev, ch, bufsize=0)                # (unbuffered, or select() doesn't know what is waiting)
     signal.signal(signal.SIGTERM, lambda *_: p.terminate())
     copy_sound(p, raw, end, tell)
