@@ -21,6 +21,7 @@ import voicenav
 from geo import dist_bearing
 from icons import sym
 from ui import L, ago, button, dropdown, esc, hbox, icon_button, keyboard_on_focus, two_taps, typing_popover, vbox
+from upright import widths
 
 SIZES = [("One spot", 0), ("100 m around", 100), ("500 m around", 500), ("2 km around", 2000), ("5 km around", 5000), ("20 km around", 20000)]
 WARN = [("Warn as usual", None), ("Warn from 500 m", 0.5), ("Warn from 1 km", 1), ("Warn from 5 km", 5), ("Warn from 15 km", 15), ("Warn from 50 km", 50)]
@@ -117,7 +118,8 @@ class HazardPage:
                    L("Quebec and British Columbia come by themselves. Road closures of these provinces need a free key: make an account on their 511 website, then Developers.", "row-sub"),
                    *rows, hbox(L("Draft of the boat (m)", "body", hexpand=True), self.hz_draft, spacing=8),
                    button("Save", self.on_hazard_settings, "big accent-btn"), spacing=8,
-                   margin_top=12, margin_bottom=12, margin_start=12, margin_end=12, width_request=430)
+                   margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
+        widths(box, 430, 330)
         pop = typing_popover(box)
         pop.connect("show", lambda *_: self.show_report_sources())
         b = Gtk.MenuButton(popover=pop, tooltip_text="Reports and settings", icon_name=sym("settings"))

@@ -17,6 +17,7 @@ import page_fuel
 import places
 import search
 import units
+import upright
 import voicenav
 from cm_sail import Arrivals, Sail, Times, short
 from cm_trail import Heights, Speeds, Walk, paint_hours_ahead, paint_legend
@@ -28,6 +29,7 @@ from page_map import LAYER_GROUPS, LIST_KINDS, ZONES
 from page_tracks import COLOURS
 from tracks import lasted
 from ui import L, button, clear, dropdown, hbox, icon_button, toggle_group, two_taps, vbox
+from upright import Columns, SideList, not_on_tablets
 
 WIDE = 340
 RADIO_GROUPS = ("Ham radio", "Traffic")
@@ -93,6 +95,7 @@ class Panel(Gtk.Box):
     def __init__(self, title, body, footer=(), close=None, width=WIDE, scroll=True, head=()):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["panel"], width_request=width, hexpand=False)
         self.width = width
+        self.append(not_on_tablets(Gtk.Box(css_classes=["ph-grip"], halign=Gtk.Align.CENTER)))
         if title is not None:
             self.title = title if isinstance(title, Gtk.Widget) else L(title, "head", wrap=False, ellipsize=3)
             self.title.set_hexpand(True)
@@ -149,7 +152,7 @@ class ChartMap:
         return page
 
     def make_keys(self):
-        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["keys", "frame"], homogeneous=True, hexpand=False)
+        col = self.cm_key_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["keys", "frame"], homogeneous=True, hexpand=False)
         self.cm_keys = {}
         for name, word, icon, do in (("search", "Search", "search", lambda: self.cm_toggle("search")),
                                      ("gas", "Stops", "local_gas_station", self.on_gas_key),
@@ -169,6 +172,7 @@ class ChartMap:
             b.connect("clicked", lambda _b, do=do: (do(), self.show_keys()))
             self.cm_keys[name] = b
             col.append(b)
+        col.append(self.make_more_key())        # cm_phone.py
         return col
 
     def show_keys(self):
@@ -444,7 +448,8 @@ class ChartMap:
             if name:
                 self.cm_side.append(self.cm_panels[name])
             self.cm_side.set_visible(bool(name))
-        self.map.set_free(self.cm_width(), self.cm_ruler.measure(Gtk.Orientation.VERTICAL, -1)[1] if self.cm_ruler.get_visible() else 0)
+        under = self.ph_place_panel()
+        self.map.set_free(self.cm_width(), under + (self.cm_ruler.measure(Gtk.Orientation.VERTICAL, -1)[1] if self.cm_ruler.get_visible() else 0))
         self.wx_legend.set_visible(not name)            # no room for it beside a panel
         for w in (self.cm_ruler, self.cm_line, self.cm_road):
             w.set_margin_start(self.cm_width())
@@ -455,7 +460,7 @@ class ChartMap:
             self.cm_show_ruler()                    # some panels have a chart there
 
     def cm_width(self):
-        return self.cm_panels[self.cm_now].width if self.cm_now else 0
+        return self.cm_panels[self.cm_now].width if self.cm_now and not self.ph_on else 0
 
     def map_again(self):
         """Map touched in the section bar while the map is open: the panel goes."""
@@ -483,7 +488,7 @@ class ChartMap:
             b.get_child().set_xalign(0)
             b.connect("clicked", lambda _b, t=text: (self.entry.set_text(t), self.entry.set_position(-1)))
             kinds.append(b)
-        body = hbox(vbox(self.hint_box, hexpand=True), kinds, spacing=0)
+        body = Columns(vbox(self.hint_box, hexpand=True), SideList(kinds), spacing=0, phone_only=True)
         return Panel(self.entry, body, close=self.leave_search, width=690, scroll=False)
 
     def leave_search(self):
@@ -541,7 +546,7 @@ class ChartMap:
         right.append(far)
         stack = Gtk.Stack(vexpand=True)
         for name, cols in columns.items():
-            stack.add_named(Gtk.ScrolledWindow(child=hbox(*cols, spacing=14, homogeneous=True, margin_start=16, margin_end=12, margin_bottom=8),
+            stack.add_named(Gtk.ScrolledWindow(child=Columns(*cols, spacing=14, homogeneous=True, phone_only=True, margin_start=16, margin_end=12, margin_bottom=8),
                                                hscrollbar_policy=Gtk.PolicyType.NEVER), name)
         self.cm_layer_pick = pick = toggle_group([("map", "Map"), ("radio", "Radio")], "map", lambda n: n and stack.set_visible_child_name(n))
         self.chart_save_btn.set_css_classes(["key"])
@@ -556,7 +561,7 @@ class ChartMap:
         self.cm_sat_row = vbox(L("Satellite", "lb", margin_top=8, margin_bottom=2), self.cm_names,
                                key("Save an area", lambda: self.sat_btn.set_active(True), "download"), spacing=4, visible=self.state.get("base") == "satellite")
         columns["map"][2].append(self.cm_sat_row)
-        head = inset(hbox(base, colours, spacing=8), self.sheets_pick)
+        head = inset(Columns(SideList(base), SideList(colours), spacing=8, phone_only=True), self.sheets_pick)
         head.set_margin_bottom(0)
         chart.set_visible(self.state.get("base") == "marine")
         pick.set_margin_end(12)
@@ -1031,6 +1036,8 @@ class ChartMap:
     def cm_show_ruler(self):
         """The time of the weather map or of a band's reach, along the bottom."""
         want = next((b for b in (self.wx_bar, self.reach_bar) if b.get_visible()), None)
+        if self.ph_on and self.cm_now and self.cm_now not in self.ALWAYS_BELOW:
+            want = None                         # on a phone the room is the panel's; the hours come back when it closes
         if not want and self.cm_now == "track":
             want = self.cm_speeds
         elif not want and self.cm_now == "place" and not self.guiding:
@@ -1038,7 +1045,7 @@ class ChartMap:
             if self.los_lines():
                 want = self.cm_sight
                 self.cm_sight.get_last_child().queue_draw()
-            elif heights:
+            elif heights and not self.ph_on:
                 self.cm_heights.show(heights)
                 want = self.cm_heights
         elif not want and self.cm_now == "measure" and self.ms_heights:
@@ -1048,6 +1055,8 @@ class ChartMap:
             want = self.cm_heights
         now = getattr(self, "cm_ruler_of", None)
         if want is now:
+            if self.ph_on and self.cm_now and abs(self.ph_share() * self.cm_over.get_height() - self.ph_under) > 2:
+                self.cm_show()                  # a route came or went: the panel gets another height
             return
         old = self.cm_ruler.get_first_child()
         if old:
@@ -1082,7 +1091,20 @@ class ChartMap:
         for w in (self.wx_play, now):
             w.set_valign(Gtk.Align.CENTER)
             w.set_size_request(56, 52)
-        first = hbox(self.wx_kinds, vbox(self.wx_when, self.wx_note, spacing=0, valign=Gtk.Align.CENTER, hexpand=True), self.wx_legend, source, close, spacing=12)
+        kinds, rest = SideList(self.wx_kinds), hbox(vbox(self.wx_when, self.wx_note, spacing=0, valign=Gtk.Align.CENTER, hexpand=True), self.wx_legend, source, spacing=12)
+        above = hbox(kinds, spacing=12)
+        first = Columns(above, rest, spacing=12, narrow=6, phone_only=True)
+
+        def turn(close):
+            """On a phone the choice of what is shown stands above, with the close key at its end."""
+            old, new = close.get_parent(), above if upright.phone else rest
+            if old is not new:                  # getting a new place calls this again
+                if old:
+                    old.remove(close)
+                new.append(close)
+            kinds.set_hexpand(upright.phone)
+            self.wx_legend.set_content_width(140 if upright.phone else 286)
+        upright.by_shape(close, turn)
         return vbox(first, hbox(self.wx_play, now, vbox(self.wx_scale, self.cm_wx_hours, spacing=0, hexpand=True), spacing=8), spacing=4,
                     margin_start=12, margin_end=12, margin_top=6, margin_bottom=6)
 
@@ -1103,7 +1125,7 @@ class ChartMap:
 
     def show_line(self):
         """A recording or an anchor watch that has no panel open is one line on the map."""
-        self.cm_road.set_margin_bottom(26 if self.layers.get("ruler", True) else 0)          # the ruler of the map stays in sight below it
+        self.cm_road.set_margin_bottom(self.ph_under + (26 if self.layers.get("ruler", True) else 0))          # the ruler of the map stays in sight below it
         n = self.nav
         if n.recording and self.cm_now != "rec":
             words = f"Recording   {self.rec_km.get_text().replace(' · ', '   ')}"

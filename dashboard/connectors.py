@@ -305,9 +305,16 @@ class Radio:
         self.tell("note", self, {"text": why or "The radio goes on sending: its own key is held down."})
 
     def record(self, way, line):
-        """For a try with a real radio: every line both ways with the steady clock, when TD_RADIO_RECORD names a folder. Long ones are cut."""
+        """For a try with a real radio: every line both ways with the steady clock, when TD_RADIO_RECORD names a folder. Long ones are cut. What the radio's own page says
+        and the settings stay out of it: a call sign, a grid, a code can be in them."""
         folder = os.environ.get("TD_RADIO_RECORD")
         if folder:
+            try:
+                what = json.loads(line)
+            except ValueError:
+                what = None
+            if isinstance(what, dict) and (what.get("type") == "hello" or what.get("type") == "page" and "data" in what):
+                line = b"(%b, %d bytes)" % (what["type"].encode(), len(line))
             with contextlib.suppress(OSError), open(f"{folder}/{self.found.key}.txt", "ab") as f:
                 f.write(b"%.3f %s %s\n" % (now(), way, line.rstrip(b"\n")[:400]))
 

@@ -339,8 +339,19 @@ class WeatherPage:
                 threading.Thread(target=look, daemon=True).start()
             name = self.w_town[1]
             sub = " · ".join(x for x in (where, self.w_town[2], at if name != at else "") if x)
+            if self.stack.get_visible_child_name() != "tides":           # those are worked out for where we are
+                name, sub = self.wx_from_afar(pos) or (name, sub)
         self.w_place.set_text(f"Weather for {name}")
         self.w_place_sub.set_text(sub)
+
+    def wx_from_afar(self, pos):
+        """(name, small print) of the place the saved forecast is for, as long as that is not where we are."""
+        if not self.weather.away(*pos):
+            return None
+        d = self.weather.data
+        km, b = dist_bearing(*pos, d["lat"], d["lon"])
+        return ((d.get("city") or {}).get("name") or "Another place",
+                f"{units.far(km * 1000)} {compass_point(b)} of you, saved {time.strftime('%H:%M' if self.weather.age_h() < 12 else '%A %H:%M', time.localtime(d['fetched']))}. The forecast for here comes with internet.")
 
     def refresh_weather(self):
         place = self.state.get("wx_place")
@@ -358,7 +369,7 @@ class WeatherPage:
                 problem = self.weather.looking.get(k)
             status = "fetching" if problem == "" else problem or time.strftime("updated %H:%M", time.localtime(d.get("fetched", 0)))
         alerts = self.weather.alerts(d)
-        seen = d.get("fetched"), len(alerts), pos if place else None
+        seen = d.get("fetched"), len(alerts), pos if place else bool(self.weather.away(*pos)), self.weather.age_h(d) >= 3
         if seen != self._wx_seen:
             self._wx_seen = seen
             self.fill_weather(d, alerts)

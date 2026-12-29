@@ -4,9 +4,11 @@
 # Results: $OUT (pictures, errors.log, report.txt). Takes about 9 minutes; the parts run side by side.
 cd "$(dirname "$0")/.." || exit 1
 OUT=${1:-$HOME/.cache/gridsquare/test-run}
+# alone: other test screens beside it make the timed tests fail (offscreen.sh asks for this lock)
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/td-tests.lock"; flock -n 9 || { echo "another full test run is going"; exit 75; }; export TD_IN_RUN=1
 # what the tests write goes into a folder of its own that is removed at the end: /tmp is in memory
 TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/td-tests.XXXXXX") || exit 1; export TMPDIR; trap 'rm -rf "$TMPDIR"' EXIT
-rm -rf "$OUT"; mkdir -p "$OUT"/{pages,pages2,maps,maps2,trip,track,size,cpanels,cboat,cpages,cradio,cradio2,cradio3,ctablet,ctrack,cdrive,cupright,cupright2}
+rm -rf "$OUT"; mkdir -p "$OUT"/{pages,pages2,maps,maps2,trip,track,size,cpanels,cboat,cpages,cradio,cradio2,cradio3,ctablet,ctrack,cdrive,cupright,cupright2,cphone,cphone2,cphone3,cphone4,cphone5,cphone6}
 part() { local name=$1 e; shift; "$@" >"$OUT/$name.txt" 2>&1; e=$?; [ $e = 0 ] || echo "$name ($e)" >> "$OUT/failed"; echo "$name: exit $e · $(tail -1 "$OUT/$name.txt")"; }
 tour() { TD_LAYOUT="${TD_LAYOUT:-cards}" TD_TOUR="$OUT/$1" TD_TOUR_ONLY="$2" TD_TOUR_NAV="$3" TD_TOUR_TRACK="$4" TD_KEPT="$OUT/$1/kept.json" timeout 260 tests/offscreen.sh python3 gridsquare.py; }
 {
@@ -51,6 +53,21 @@ part cupright_fits python3 -c "import glob, struct, re, sys
 f = glob.glob('$OUT/cupright*/*.png'); w = {struct.unpack('>I', open(x, 'rb').read(20)[16:20])[0] for x in f}
 small = [m for m in re.findall(r'page (\\w+): .*drawn at ([\\d.]+)', open('$OUT/cupright.txt').read() + open('$OUT/cupright2.txt').read()) if float(m[1]) < 0.85]
 print(len(f), 'pages', w, small); sys.exit(not f or w != {800} or bool(small))"
+# a panel of the map that needs more than its own width cuts off what stands at its right
+part panels_fit sh -c "! grep -h 'TOO WIDE' '$OUT'/c*.txt"
+echo "== on a phone, 360 points wide"
+export SIZE=360x780 TD_LAYOUT=chart TD_TOUR_STATE=map_colours=light
+TD_TOUR_HAM=1 part cphone tour cphone map,weather,amateur,library &
+part cphone2 tour cphone2 receiver,tablet & wait
+TD_TOUR_CHART=search,layers,place,mark,tools,list,plan,anchor,rec,wind,mob,alarm part cphone3 tour cphone3 none &
+TD_TOUR_CX=connect,Everything,settings,hold TD_TOUR_PARTS=1 part cphone4 tour cphone4 none & wait
+TD_TOUR_RADIO=filters,edit,receivers,typed part cphone5 tour cphone5 none &
+part cphone6 tour cphone6 none "street;43.6532,-79.3832;43.7615,-79.4111;8;2" & wait
+unset SIZE TD_LAYOUT TD_TOUR_STATE
+part cphone_fits python3 -c "import glob, struct, re, sys
+f = glob.glob('$OUT/cphone*/*.png'); none = [d for d in glob.glob('$OUT/cphone*/') if not glob.glob(d + '*.png')]; w = {struct.unpack('>I', open(x, 'rb').read(20)[16:20])[0] for x in f}
+small = [m for x in glob.glob('$OUT/cphone*.txt') for m in re.findall(r'page (\\w+): .*drawn at ([\\d.]+)|(panel .* TOO WIDE.*)', open(x).read())]
+print(len(f), 'pictures', w, small, 'nothing in', none); sys.exit(bool(none) or w != {360} or bool(small))"
 echo "pictures: $(find "$OUT" -name "*.png" | wc -l) · missing: $(cat "$OUT"/*.txt | grep -c "^no picture for") · errors: $(cat "$OUT"/*/errors.log 2>/dev/null | grep -c '^---')"
 echo "== map: gaps at the edges while it moves, then the stress test"
 part finger env TD_LAYOUT=chart timeout 90 tests/offscreen.sh python3 tests/test_finger.py

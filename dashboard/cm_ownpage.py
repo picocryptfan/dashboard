@@ -61,7 +61,7 @@ def plain(dpi):
     return min(3, max(0.25, 96 * 1024 / dpi)) if dpi > 0 else 1
 
 
-BRIDGE = "window.radioPage={send:d=>webkit.messageHandlers.radio.postMessage(JSON.stringify({d:d===undefined?null:d})),onmessage:null,onback:null};"
+BRIDGE = "window.radioPage={files:true,send:d=>webkit.messageHandlers.radio.postMessage(JSON.stringify({d:d===undefined?null:d})),onmessage:null,onback:null};"
 
 
 class OwnPage(Gtk.Box):

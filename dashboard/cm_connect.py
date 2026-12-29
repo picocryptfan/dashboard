@@ -27,6 +27,7 @@ import radios
 import screen
 import smallwin
 import units
+import upright
 from cm_map import kids
 from cm_radio import MODES, Falls, Head, Meter, channel, fitted, known, mark_word, mhz_text, slider, use
 from cm_ownpage import OwnPage
@@ -35,7 +36,7 @@ from geo import km_apart
 from icons import sym
 from sleepguard import Awake, SleepGuard
 from ui import L, button, clear, dropdown, hbox, keyboard_on_focus, steady, toggle_group, vbox
-from upright import Columns
+from upright import Columns, Flow, widths
 
 SAME = {"fm": ("FM", "NFM", "FMN", "FM-N"), "wbfm": ("WFM", "WBFM", "FM-W", "FM"), "am": ("AM",), "usb": ("USB",), "lsb": ("LSB",),
         "data": ("PKTUSB", "USB-D", "DATA-U", "DIGU", "DIGI-U", "DATA", "USB")}              # our word: theirs, the best first
@@ -287,7 +288,7 @@ class RadioPage(Gtk.Stack):
         self.head = Head(self.entry, "Tune", self.tune)
         self.head.press.set_can_target("tune" in can)
         self.said, self.supply = L("", "sm", wrap=False, ellipsize=3, xalign=1), L("", "num s", wrap=False, xalign=1)
-        top = hbox(self.head, Gtk.Box(hexpand=True), spacing=14, cls="console-head")
+        top = Flow(self.head, Gtk.Box(hexpand=True), spacing=14, cls="console-head")
         if "meter" in can:
             self.meter, self.meter_name, self.meter_says = Meter(), L("Signal", "lb", wrap=False), L("", "num s", wrap=False, xalign=1, hexpand=True)
             top.append(vbox(hbox(self.meter_name, self.meter_says), self.meter, spacing=6, width_request=300, valign=Gtk.Align.CENTER))
@@ -307,22 +308,23 @@ class RadioPage(Gtk.Stack):
             self.heard_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
             parts["heard"] = ("Heard", fitted(self.heard_list))
         names = list(parts)
-        middle = hbox(spacing=0, vexpand=True)
+        middle, thumb, lists = hbox(spacing=0, vexpand=True), vbox(), vbox()        # on a phone: spectrum, keys, the held key, and the lists where the page is pushed up
         if names:
             middle.append(parts[names[0]][1])
             parts[names[0]][1].set_hexpand(True)
+            widths(parts[names[0]][1], -1, -1, 150 if upright.phone else -1)
         if len(names) > 1:
             stack = Gtk.Stack(vexpand=True)
             for n in names[1:]:
                 stack.add_named(parts[n][1], n)
-            beside = vbox(stack, spacing=0, cls="beside", width_request=400, hexpand=False)
+            beside = vbox(stack, spacing=0, cls="beside", hexpand=False)
             if len(names) > 2:
                 pick = toggle_group([(n, parts[n][0]) for n in names[1:]], names[1], lambda n: n and stack.set_visible_child_name(n))
                 pick.set_hexpand(True)
                 beside.prepend(hbox(pick, cls="beside-pick"))
-            middle.append(beside)
+            upright.moves(beside, middle, lists, ((400, -1), (-1, 340)))
         # along the bottom: how it receives, what is heard here, and the held key under the right thumb
-        low = hbox(spacing=12, cls="console-keys", vexpand=False)
+        low = Flow(spacing=12, cls="console-keys", vexpand=False)
         modes = r.about["modes"] if "tune" in can else []
         if len(modes) > 1:
             if len(modes) <= 7:
@@ -337,18 +339,19 @@ class RadioPage(Gtk.Stack):
             vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
             vol.set_value(self.app.cx_sound.volume * 100)
             vol.connect("value-changed", lambda s: setattr(self.app.cx_sound, "volume", s.get_value() / 100))
-            v = slider("Volume", vol)
-            v.set_size_request(200, -1)
+            v = widths(slider("Volume", vol), 200, 170)
             v.set_hexpand(False)
             low.append(self.play)
             low.append(v)
         low.append(Gtk.Box(hexpand=True))
         if "send" in can:
             self.hold_key = HoldKey(self.app, r)
-            low.append(self.hold_key)
+            upright.moves(self.hold_key, low, thumb)
         page = vbox(top, middle, spacing=0)
         if len(modes) > 1 or can & {"sound", "send"}:
             page.append(low)
+        page.append(thumb)
+        page.append(lists)
         self.fill_heard()
         return page
 
@@ -1143,7 +1146,7 @@ class Connected:
     def ra_connect(self):
         self.cx_left, self.cx_right = vbox(spacing=0), vbox(spacing=9, hexpand=True)
         self.cx_open_now = None
-        self.cx_left.set_size_request(560, -1)
+        widths(self.cx_left, 560, -1)
         return Columns(fitted(self.cx_left), self.cx_right, spacing=40, homogeneous=True, vexpand=True)
 
     def cx_open(self, key):

@@ -22,7 +22,7 @@ from look import write
 from mapview import grid_centre
 from page_radio import BAND_RANGE, launchers
 from ui import L, button, clear, hbox, two_taps, vbox
-from upright import Columns
+from upright import Columns, Flow, SideList, not_on_phones, see, widths
 
 CYCLES = {"FT8": 15, "FT4": 7.5, "JS8": 15, "WSPR": 120, "Q65": 60}
 
@@ -51,11 +51,11 @@ class Item(GObject.Object):
 
 class Table(Gtk.Box):
     """A list in columns, one line of it chosen. columns: (title, width or 0 for the rest, "l"/"r", css, text of a row).
-    key: what tells one row from the others, so the chosen one stays chosen when new rows come."""
+    key: what tells one row from the others, so the chosen one stays chosen when new rows come. phone: the columns a phone has room for."""
 
-    def __init__(self, columns, key, chosen, empty):
+    def __init__(self, columns, key, chosen, empty, phone=()):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, vexpand=True, hexpand=True)
-        self.columns, self.key, self.chosen, self.empty = columns, key, chosen, empty
+        self.columns, self.key, self.chosen, self.empty, self.phone = columns, key, chosen, empty, phone
         self.rows, self.quiet = [], False
         self.items = Gio.ListStore.new(Item)
         self.pick = Gtk.SingleSelection(model=self.items, autoselect=True)
@@ -68,6 +68,10 @@ class Table(Gtk.Box):
         head.set_size_request(-1, 32)
         self.none = L("", "body", xalign=0.5, justify=Gtk.Justification.CENTER, valign=Gtk.Align.CENTER, vexpand=True, margin_start=40, margin_end=40)
         self.scroll = fitted(self.view)
+        self.below = None                       # what a tap on a line fills: on a phone it stands under the table
+        tap = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        tap.connect("released", lambda *_: self.below and see(self.below))
+        self.view.add_controller(tap)
         for w in (head, self.scroll, self.none):
             self.append(w)
         self.fill([])
@@ -79,6 +83,8 @@ class Table(Gtk.Box):
             w.set_size_request(width or -1, -1)
             if width:
                 w.set_max_width_chars(1)        # as wide as the column, whatever is written in it
+            if self.phone and i not in self.phone:
+                not_on_phones(w)
             out.append(w)
         return out
 
@@ -144,7 +150,7 @@ def paint_hours(cr, w, h, day, bands, top, chosen, numbers=False):
             cr.set_source_rgba(*ink, a)
             cr.rectangle(left + i * col + 0.5, y + 1, col - 1, row - 2)
             cr.fill()
-            if numbers and p >= 30:
+            if numbers and p >= 30 and col >= 20:             # on a phone the ink alone
                 write(cr, f"{p:.0f}", left + (i + 0.5) * col, y + row / 2 + 5, on if a > 0.55 else ink, 14)
         if name == chosen:
             cr.set_source_rgb(*course)
@@ -175,9 +181,9 @@ class ChartAmateur:
         self.cm_cycle, self.cm_cycle_sub = L("", "name", wrap=False), L("", "sm", wrap=False)
 
         def cell(width, *parts):
-            return vbox(*parts, spacing=0, width_request=width, valign=Gtk.Align.CENTER, cls="cell")
+            return widths(vbox(*parts, spacing=0, valign=Gtk.Align.CENTER, cls="cell"), width, -1)
         keys = hbox(spacing=10, halign=Gtk.Align.END, valign=Gtk.Align.CENTER)
-        head = Columns(hbox(cell(330, self.cm_rig_band, hbox(self.cm_rig_hz, self.cm_rig_sub, spacing=8)), cell(170, L("Mode", "lb"), self.cm_ham_mode, self.cm_ham_side),
+        head = Columns(Flow(cell(330, self.cm_rig_band, hbox(self.cm_rig_hz, self.cm_rig_sub, spacing=8)), cell(170, L("Mode", "lb"), self.cm_ham_mode, self.cm_ham_side),
                             cell(170, L("Next cycle", "lb"), self.cm_cycle, self.cm_cycle_sub), Gtk.Box(hexpand=True), spacing=0, cls="console-cells"), keys, spacing=0, css_classes=["console-head"])
         apps = launchers()
         for name, did, _icon in apps[:2]:
@@ -203,12 +209,12 @@ class ChartAmateur:
         self.cm_decoded = Table([("Time", 48, "l", "body", lambda s: time.strftime("%H:%M", time.localtime(s["ts"]))), ("dB", 36, "r", "num s", lambda s: db_text(s["snr"])),
                                ("Station", 104, "l", "num s", lambda s: s["call"]), ("From", 0, "l", "body", lambda s: country(s["call"])), ("Band", 46, "l", "body", lambda s: band_text(s["band"])),
                                ("Grid", 58, "l", "num s", lambda s: s["grid"]), ("Distance", 82, "r", "num s", lambda s: km_text(self.cm_reach(s)[0])), ("Bearing", 56, "r", "num s", lambda s: way_text(self.cm_reach(s)[1]))],
-                              lambda s: s["call"], self.cm_show_station, "No station decoded in the last hour.\nStart WSJT-X or JS8Call with the radio connected; what they decode is listed here and drawn on the map.")
+                              lambda s: s["call"], self.cm_show_station, "No station decoded in the last hour.\nStart WSJT-X or JS8Call with the radio connected; what they decode is listed here and drawn on the map.", phone=(0, 2, 3, 6))
         self.cm_heard_sum, self.cm_heard_sub = L("", "num s", wrap=False), L("", "sm", wrap=False, ellipsize=3, hexpand=True)
-        foot = hbox(self.cm_heard_sum, self.cm_heard_sub, button("Show on the map", self.cm_spots_map, "key small", "map"), spacing=12, cls="console-bar")
-        self.cm_station = vbox(spacing=10, margin_start=20, margin_end=20, margin_top=12, margin_bottom=12)
+        foot = Flow(self.cm_heard_sum, self.cm_heard_sub, button("Show on the map", self.cm_spots_map, "key small", "map"), spacing=12, cls="console-bar")
+        self.cm_station = self.cm_decoded.below = vbox(spacing=10, margin_start=20, margin_end=20, margin_top=12, margin_bottom=12)
         self.cm_to_chart = BandHours(172, ["40 m", "30 m", "20 m", "17 m", "15 m", "10 m"])
-        return vbox(head, bands, Columns(vbox(self.cm_decoded, foot, spacing=0, hexpand=True, cls="middle"), column(500, fitted(self.cm_station)), spacing=0, vexpand=True), spacing=0)
+        return vbox(head, SideList(bands), Columns(vbox(self.cm_decoded, foot, spacing=0, hexpand=True, cls="middle"), column(500, fitted(self.cm_station)), spacing=0, vexpand=True), spacing=0)
 
     def cm_reach(self, s):
         """(km, bearing) from here to a station."""
@@ -342,13 +348,13 @@ class ChartAmateur:
         self.psk_lbl.set_text("PSK Reporter needs internet and allows one search every 5 minutes. The last result stays.")
         self.psk_entry.set_placeholder_text("Callsign or grid, empty: near me")
         self.psk_entry.set_size_request(250, -1)
-        bar = Columns(hbox(self.psk_entry, self.psk_role, spacing=8), hbox(self.psk_band, self.psk_mode, self.psk_win, button("Search", self.on_psk, "key main"), spacing=8), spacing=8,
+        bar = Columns(Columns(self.psk_entry, self.psk_role, spacing=8, phone_only=True), Flow(self.psk_band, self.psk_mode, self.psk_win, button("Search", self.on_psk, "key main"), spacing=8), spacing=8,
                       css_classes=["console-bar", "low"])
         self.cm_reports = Table([("Time", 48, "l", "body", lambda r: time.strftime("%H:%M", time.localtime(r["ts"]))), ("dB", 36, "r", "num s", lambda r: db_text(r["snr"])), ("Sent by", 104, "l", "num s", lambda r: r["tx"]),
                                  ("Heard by", 104, "l", "num s", lambda r: r["rx"]), ("In", 0, "l", "body", lambda r: country(r["rx"])), ("Band", 46, "l", "body", lambda r: band_text(radio.band_of(r["freq"]))),
                                  ("Mode", 48, "l", "body", lambda r: r["mode"]), ("Distance", 82, "r", "num s", lambda r: km_text(self.cm_hop(r)[0]))],
-                                lambda r: (r["tx"], r["rx"], r["ts"]), self.cm_show_report, "No reports yet.\nSearch for your callsign to see who hears you, or leave the field empty for what is heard near you.")
-        self.cm_report = vbox(spacing=10, margin_start=20, margin_end=20, margin_top=12, margin_bottom=12)
+                                lambda r: (r["tx"], r["rx"], r["ts"]), self.cm_show_report, "No reports yet.\nSearch for your callsign to see who hears you, or leave the field empty for what is heard near you.", phone=(0, 3, 4, 7))
+        self.cm_report = self.cm_reports.below = vbox(spacing=10, margin_start=20, margin_end=20, margin_top=12, margin_bottom=12)
         foot = hbox(self.psk_lbl, button("Show on the map", super().show_psk, "key small", "map"), spacing=12, cls="console-bar")
         self.psk_lbl.set_hexpand(True)
         self.cm_fill_reports()
@@ -416,7 +422,7 @@ class ChartAmateur:
         self.pr_words.set_size_request(-1, 48)
         self.pr_chart.set_vexpand(True)
         self.pr_kp.set_content_height(96)
-        bar = hbox(L("To", "lb", wrap=False), *choices[0], Gtk.Box(hexpand=True), *choices[1], spacing=8, cls="console-bar low")
+        bar = Flow(L("To", "lb", wrap=False), *choices[0], Gtk.Box(hexpand=True), *choices[1], spacing=8, cls="console-bar low")
         left = block("Chance of a contact, in percent", self.pr_chart, self.pr_words, hbox(self.pr_map, self.pr_map_off, spacing=8, homogeneous=False), self.pr_note, hexpand=True, vexpand=True)
         facts = Gtk.Box(homogeneous=True, spacing=8)
         for word, w in (("Solar flux", self.pr_sfi), ("Sunspots", self.pr_spots), ("K index", self.pr_k), ("X-rays", self.pr_xray)):
@@ -487,9 +493,9 @@ class ChartAmateur:
         there = block("Direction and distance", self.az_from_lbl, way, self.az_name, self.az_where, self.az_back, self.az_long, self.az_turn, spacing=6)
         left = vbox(there, Gtk.Box(vexpand=True), self.az_centre, hbox(self.az_keep, self.az_show, spacing=8, homogeneous=True), spacing=8, vexpand=True)
         places = block("Places", self.az_entry, fitted(self.az_list), vexpand=True)
-        bar = hbox(self.az_reach_pick, self.az_night, self.az_heard, spacing=8)
-        right = vbox(hbox(column(292, left), vbox(places, hexpand=True), spacing=24, vexpand=True), bar, spacing=12, width_request=640)
-        self.az_map.set_size_request(560, -1)
+        bar = Flow(self.az_reach_pick, self.az_night, self.az_heard, spacing=8)
+        right = widths(vbox(Columns(column(292, left), vbox(places, hexpand=True), spacing=24, vexpand=True, phone_only=True), bar, spacing=12), 640, -1)
+        widths(self.az_map, 560, -1)
         return Columns(self.az_map, right, spacing=20, heights={0: 620}, margin_start=12, margin_end=20, margin_top=12, margin_bottom=12)
 
     # ------------------------------------------------------------------ Log
@@ -503,7 +509,7 @@ class ChartAmateur:
         self.cm_log = Table([("Date", 58, "l", "body", lambda q: time.strftime("%d %b", time.gmtime(q["ts"]))), ("UTC", 48, "l", "body", lambda q: time.strftime("%H:%M", time.gmtime(q["ts"]))),
                              ("Station", 110, "l", "num s", lambda q: q["call"]), ("From", 0, "l", "body", lambda q: country(q["call"])), ("Band", 46, "l", "body", lambda q: band_text(q["band"])), ("Mode", 48, "l", "body", lambda q: q["mode"]),
                              ("Sent", 40, "r", "num s", lambda q: q["rst_sent"]), ("Received", 62, "r", "num s", lambda q: q["rst_rcvd"]), ("Grid", 62, "l", "num s", lambda q: q["gridsquare"]), ("Their park", 80, "l", "body", lambda q: q["their_park"])],
-                            lambda q: q["id"], self.cm_show_contact, "No contacts yet.\nWhat WSJT-X and JS8Call log comes here by itself; the others are written in at the right.")
+                            lambda q: q["id"], self.cm_show_contact, "No contacts yet.\nWhat WSJT-X and JS8Call log comes here by itself; the others you write in yourself.", phone=(0, 2, 3, 4))
         self.cm_log_none = self.cm_log.empty
         self.cm_log_about = L("", "sm", wrap=False, ellipsize=3, hexpand=True)
         self.cm_log_delete = button("Delete contact", None, "key small")
@@ -511,7 +517,7 @@ class ChartAmateur:
         self.cm_log_back = button("Put it back", self.cm_put_back, "key small main")
         self.cm_log_past = Gtk.ToggleButton(label="Deleted, earlier", css_classes=["key", "small"])
         self.cm_log_past.connect("toggled", lambda *_: self.refresh_log(True))
-        foot = hbox(self.cm_log_about, self.cm_log_delete, self.cm_log_back, self.cm_log_past, button("Read a log file", self.cm_read_log, "key small"), spacing=12, cls="console-bar")
+        foot = Flow(self.cm_log_about, self.cm_log_delete, self.cm_log_back, self.cm_log_past, button("Read a log file", self.cm_read_log, "key small"), spacing=12, cls="console-bar")
         self.cm_ask_words = L("", "body", hexpand=True)
         self.cm_ask = hbox(self.cm_ask_words, button("Keep mine", lambda: self.cm_answer(False), "key main"), button("Delete them", lambda: self.cm_answer(True), "key danger"), spacing=12, cls="console-bar", visible=False)
         self.cm_log_sum = L("", "sm", wrap=False)

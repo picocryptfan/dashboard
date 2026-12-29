@@ -14,6 +14,7 @@ from cm_radio import sheet
 from cm_regions import SCOUT
 from page_downloads import gb
 from ui import L, button, clear, hbox, toggle_group, vbox
+from upright import across
 
 ORDER = ("streets", "addresses", "businesses", "elevation", "charts", "depths", "sites", "land", "licences", "topo")         # what matters most first, when not everything fits
 GUESS = {"streets": 6e8, "addresses": 8e7, "businesses": 3e7, "charts": 1e9}            # for one region, where nobody tells the size beforehand
@@ -124,7 +125,7 @@ class SetUp(Devices):
             tick = Gtk.CheckButton(active=kind in self.su_on_now, valign=Gtk.Align.CENTER)
             tick.connect("toggled", lambda t, k=kind: self.su_tick(k, t.get_active()))
             line = WHAT[kind] + (f". Still missing for {', '.join(names)}" if len(names) < len(self.su_names) else "") + (". Size estimated" if unknown else "")
-            self.su_list.attach(hbox(tick, vbox(L(packs.KINDS[kind], "num s", wrap=False), L(line, "sm", wrap=False, ellipsize=3), spacing=0, hexpand=True), L(("about " if unknown else "") + gb(size), "num s", wrap=False), spacing=14, cls="setting low"), i % 2, i // 2, 1, 1)
+            self.su_list.attach(hbox(tick, vbox(L(packs.KINDS[kind], "num s", wrap=False), L(line, "sm", wrap=False, ellipsize=3), spacing=0, hexpand=True), L(("about " if unknown else "") + gb(size), "num s", wrap=False), spacing=14, cls="setting low"), i % across(2, 1), i // across(2, 1), 1, 1)
         self.su_count()
 
     def su_tick(self, kind, on):

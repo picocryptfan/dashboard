@@ -32,7 +32,8 @@ from page_downloads import gb
 from page_gps import PARKED_M, SYSTEMS, prn
 from page_system import SERVICES
 from ui import HOME, L, button, clear, hbox, heater, keyboard_on_focus, plasma, steady, tabkeys, toggle_group, two_taps, vbox
-from upright import Columns
+import upright
+from upright import Columns, SideList, across, regrid, soft, widths
 
 HOT = 90                # °C: from here on the processor slows itself down
 SHAPES = {0: "round", 1: "diamond", 6: "square"}        # GPS, WAAS, GLONASS
@@ -48,7 +49,10 @@ def fact(name, value, width=112, extra=None):
 def setting(title, sub, control, last=False):
     """One row of the settings: what it is, one line about it, and the control at the right."""
     control.set_valign(Gtk.Align.CENTER)
-    return hbox(vbox(L(title, "head", wrap=False), *([L(sub, "sm")] if sub else []), spacing=0, valign=Gtk.Align.CENTER, hexpand=True), control, spacing=20, cls="setting")
+    words = vbox(soft(L(title, "head", wrap=False)), *([L(sub, "sm")] if sub else []), spacing=0, valign=Gtk.Align.CENTER, hexpand=True)
+    if isinstance(control, Gtk.Switch):
+        return hbox(words, control, spacing=20, cls="setting")
+    return Columns(words, control, spacing=20, narrow=6, phone_only=True, css_classes=["setting"])
 
 
 class Heat(Gtk.DrawingArea):
@@ -145,7 +149,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
                 two_taps(b, "Sure?", self.win_close)
             keys.attach(b, i % 2, i // 2, 1, 1)
         tablet = block("This device", keys, spacing=6)
-        return sheet(hbox(battery, heat, plugged, homogeneous=True, spacing=32), Columns(trip, behind, tablet, homogeneous=True, spacing=32, vexpand=True), spacing=10)
+        return sheet(Columns(battery, heat, plugged, homogeneous=True, spacing=32, phone_only=True), Columns(trip, behind, tablet, homogeneous=True, spacing=32, vexpand=True), spacing=10)
 
     def win_close(self):
         self.win.close()
@@ -212,11 +216,12 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         grid = Gtk.Grid(column_spacing=20, column_homogeneous=True)
         for i, (k, (v, more)) in enumerate(self.cm_gps_facts.items()):
             grid.attach(fact(k, v, 84, more), i // 4, i % 4, 1, 1)
+        regrid(grid, 2, 1)
         self.g_from = toggle_group([(k, w) for k, w in posfrom.WORDS.items()], self.cx_from.how, self.cx_choose_from)
         self.g_from_lbl = L("", "sm", wrap=False, ellipsize=3)
         sky = block("Sky", self.g_sky)
         bars = block("Signal strength", self.g_bars, vbox(self.g_noise, self.g_noise_lbl, spacing=2), right=L("dB-Hz", "sm", wrap=False), hexpand=True)
-        left = vbox(hbox(column(316, sky), bars, spacing=24), block("Position from", grid, self.g_from_lbl, right=self.g_from), spacing=10, hexpand=True)
+        left = vbox(Columns(column(316, sky), bars, spacing=24, phone_only=True), block("Position from", grid, self.g_from_lbl, right=self.g_from), spacing=10, hexpand=True)
         rows = vbox(*(setting(t, s, w) for t, s, w in (("Keep me on the road", "While driving", self.g_sw["roads"]), ("Remember where I went", "30 days, only on this device", self.g_sw["path"]),
                                                       ("Record trips", "To find faults in the dashboard", self.g_sw["record"]), ("Share position on Wi-Fi", "Anyone on that Wi-Fi can see it", self.g_sw["share"]), ("Phone as backup GPS", "An app on the phone sends it over Wi-Fi", self.g_sw["phone"]))), spacing=0, cls="tight-rows")
         css(self.g_erase, "key danger")
@@ -403,10 +408,10 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         self.dl_grid.set_hexpand(True)
         self.cm_sizes = Gtk.Grid(column_spacing=24, column_homogeneous=True)
         check = button("Check again", self.dl_refresh, "key small", "refresh")
-        saved = block("Saved on this device", self.dl_grid, hbox(self.dl_note, button("Set up", self.dl_setup, "key small"), check, spacing=12), hexpand=True)
+        saved = block("Saved on this device", self.dl_grid, Columns(self.dl_note, hbox(button("Set up", self.dl_setup, "key small"), check, spacing=12), spacing=12, phone_only=True, narrow=6), hexpand=True)
         self.dl_note.set_hexpand(True)
-        get = hbox(vbox(L("Get maps", "num", wrap=False), L("See what is missing, tap to download", "sm", wrap=False, ellipsize=3), spacing=0, hexpand=True, valign=Gtk.Align.CENTER),
-                   *(button(g, lambda g=g: self.dl_regions(g), "key small main") for g in regions.groups()), spacing=8, cls="block")
+        get = Columns(vbox(L("Get maps", "num", wrap=False), L("See what is missing, tap to download", "sm", wrap=False, ellipsize=3), spacing=0, hexpand=True, valign=Gtk.Align.CENTER),
+                      hbox(*(button(g, lambda g=g: self.dl_regions(g), "key small main") for g in regions.groups()), spacing=8), spacing=8, phone_only=True, css_classes=["block"])
         main = sheet(Columns(column(470, block("Fetching", fitted(rows), vexpand=True)), vbox(get, saved, block("Space used", self.cm_sizes, spacing=2), spacing=14), spacing=32, vexpand=True))
         self.dl_views = Gtk.Stack(hexpand=True, vexpand=True, vhomogeneous=False)
         self.dl_views.add_named(main, "here")
@@ -447,11 +452,15 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         if isinstance(res, Exception):
             return False
         rows, sizes = res
+        if not hasattr(self, "cm_dl_seen"):
+            upright.by_shape(self.dl_grid, lambda _w: hasattr(self, "cm_dl_seen") and self.cm_dl_seen[1] != upright.phone and self.dl_show(self.cm_dl_seen[0]))
+        self.cm_dl_seen, small = (res, upright.phone), upright.phone                        # a phone: the name on a line of its own
+        self.dl_grid.set_column_spacing(8 if small else 18)
         clear(self.dl_grid)
         if not rows:
             self.dl_grid.attach(L("No provinces chosen yet: tap Set up", "body"), 0, 0, 1, 1)
         for i, h in enumerate(("", "Street", "Topographic", "Elevation", "Nautical") if rows else ()):
-            self.dl_grid.attach(L(h, "lb", wrap=False, xalign=1 if i else 0, width_request=100 if i else -1, height_request=26), i, 0, 1, 1)
+            self.dl_grid.attach(L(h, "lb", wrap=False, xalign=1 if i else 0, width_request=(70 if small else 100) if i else -1, height_request=26), i, 0, 1, 1)
 
         def cell(f):
             full = f is not None and f >= 0.995
@@ -459,13 +468,14 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         for r, d in enumerate(rows, 1):
             line = [L(d["name"].replace("(", "").replace(")", ""), "num s", wrap=False, ellipsize=3, hexpand=True), cell(d["street"]), cell(d["topo"]), cell(d["dem"]), cell(d["charts"])]
             for i, w in enumerate(line):
-                w.set_size_request(100 if i else -1, 38)
-                w.add_css_class("line")
-                self.dl_grid.attach(w, i, r, 1, 1)
+                w.set_size_request((70 if small else 100) if i else -1, 38 if not small else 26)
+                if i or not small:
+                    w.add_css_class("line")
+                self.dl_grid.attach(w, 1 if small and not i else i, 2 * r - (not i) if small else r, 4 if small and not i else 1, 1)
         self.dl_note.set_text(f"Checked at {time.strftime('%H:%M')}. More street maps: in OSM Scout Server.")
         clear(self.cm_sizes)
         for i, (k, v) in enumerate([*sizes.items(), ("All together", sum(sizes.values()))]):
-            self.cm_sizes.attach(hbox(L({"Street maps, search, routing": "Street maps, routes", "Offline docs": "Library"}.get(k, k), "lb", wrap=False, hexpand=True), L(gb(v), "num s", wrap=False), spacing=8, cls="fact"), i % 2, i // 2, 1, 1)
+            self.cm_sizes.attach(hbox(L({"Street maps, search, routing": "Street maps, routes", "Offline docs": "Library"}.get(k, k), "lb", wrap=False, hexpand=True), L(gb(v), "num s", wrap=False), spacing=8, cls="fact"), i % across(2, 1), i // across(2, 1), 1, 1)
         return False
 
     # ------------------------------------------------------------------ Settings
@@ -485,7 +495,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
             self.cm_set_keys[word] = b
             side.append(b)
         first.set_active(True)
-        return hbox(side, self.cm_settings, spacing=0)
+        return Columns(SideList(side), self.cm_settings, spacing=0, phone_only=True, heights={1: 440})
 
     def open_settings(self, word, make):
         """Each part is made when it is opened for the first time: some take what pages made later hold."""
@@ -535,11 +545,11 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         for w in (self.set_call, self.set_contact):
             take(w)
             w.set_hexpand(False)
-            w.set_size_request(420, -1)
+            widths(w, 420, 260)
         self.cm_boat = {}
         for k, hint in (("boat_name", "Name of the boat"), ("boat_call", "Call sign, for example CFA1234"), ("boat_mmsi", "Nine digits")):
             e = keyboard_on_focus(Gtk.Entry(placeholder_text=hint, text=self.settings.get(k, "")), self)
-            e.set_size_request(420, -1)
+            widths(e, 420, 260)
             self.cm_boat[k] = e
         save = button("Save", self.on_save_settings, "key main")
         save.set_halign(Gtk.Align.END)
@@ -569,11 +579,13 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
             truck_box.remove(r)
             r.add_css_class("setting")
             size.attach(r, i % 2, i // 2, 1, 1)
+        regrid(size, 2, 1)
         truck_box.connect("notify::visible", lambda b, _p: size.set_visible(b.get_visible()))
         self.cm_truck = truck_box               # it says whether a truck was chosen
         avoid = Gtk.Grid(column_spacing=32, column_homogeneous=True)
         for i, (word, sw) in enumerate(switches):
             avoid.attach(setting(word if word.startswith("Shortest") else f"Avoid {word.lower()}", None, sw), i % 2, i // 2, 1, 1)
+        regrid(avoid, 2, 1)
         auto = Gtk.Switch(active=self.state.get("auto_maps", True))
         auto.connect("notify::active", lambda s, _p: self.cm_auto.set_active(s.get_active()))
         self.cm_auto.connect("notify::active", lambda s, _p: auto.set_active(s.get_active()))
@@ -612,10 +624,10 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         css(self.hz_status, "sm")
         import reports
         rows = self.hz_rows = Gtk.Grid(column_spacing=24, row_spacing=6, column_homogeneous=True, visible=any(e.get_text() for e in self.hz_keys.values()))
-        rows.attach(L("Each key is free: make an account on the 511 website of the province, then Developers.", "sm", margin_top=8), 0, 0, 3, 1)
+        rows.attach(L("Each key is free: make an account on the 511 website of the province, then Developers.", "sm", margin_top=8), 0, 0, across(3, 1), 1)
         for i, (p, e) in enumerate(self.hz_keys.items()):
             e.set_width_chars(8)
-            rows.attach(hbox(L(reports.PROVINCES[p][0], "lb", hexpand=True, wrap=True), e, spacing=10), i // 3, 1 + i % 3, 1, 1)
+            rows.attach(hbox(L(reports.PROVINCES[p][0], "lb", hexpand=True, wrap=True), e, spacing=10), *across((i // 3, 1 + i % 3), (0, 1 + i)), 1, 1)
         rows.bind_property("visible", self.hz_status, "visible", GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.INVERT_BOOLEAN)       # room for them
         more = button("Enter a key", lambda: rows.set_visible(not rows.get_visible()), "key")
         more.set_size_request(220, -1)
@@ -634,7 +646,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         for part, rows in CREDITS:
             out.append(L(part, "head", wrap=False, margin_top=14))
             for what, who, terms in rows:
-                out.append(hbox(L(what, "lb", width_request=250), vbox(L(who, "body"), *([L(terms, "sm")] if terms else []), spacing=0, hexpand=True), spacing=16, cls="fact"))
+                out.append(Columns(widths(L(what, "lb"), 250, -1), vbox(L(who, "body"), *([L(terms, "sm")] if terms else []), spacing=0, hexpand=True), spacing=16, narrow=0, phone_only=True, css_classes=["fact"]))
         return out
 
     # ------------------------------------------------------------------ Backup

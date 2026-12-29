@@ -12,7 +12,7 @@ import owndocs
 from page_ask import EXAMPLES
 from page_docs import KIWIX, ZIMDIR
 from ui import L, button, clear, hbox, vbox
-from upright import Columns
+from upright import Columns, across, not_on_phones, regrid
 
 NAMES = {"zimgit-food-preparation": "Cooking and keeping food", "zimgit-knots": "Knots", "zimgit-medicine": "Medicine without a doctor", "zimgit-post-disaster": "After a disaster", "zimgit-water": "Water: finding, cleaning",
          "archlinux": "Arch Linux wiki", "ham.stackexchange.com": "Amateur radio, questions", "mechanics.stackexchange.com": "Vehicle repair, questions", "ifixit": "iFixit repair guides",
@@ -55,7 +55,8 @@ class ChartLibrary(AddPage):
             css(b, "key icon")
         contents = button("All books", lambda: self.cm_docs_show("books"), "key", "menu_book")
         self.cm_read_keys = [back, forward, contents, smaller, larger]
-        top = hbox(back, forward, contents, self.docs_search, button("Search", self.on_docs_search, "key main"), smaller, larger, spacing=8, cls="console-bar low")
+        top = Columns(hbox(back, forward, contents, spacing=8), hbox(self.docs_search, button("Search", self.on_docs_search, "key main"), spacing=8, hexpand=True),
+                      not_on_phones(hbox(smaller, larger, spacing=8)), spacing=8, phone_only=True, css_classes=["console-bar", "low"])       # two fingers do it on a phone
         self.cm_books = Gtk.Grid(column_spacing=12, row_spacing=12, column_homogeneous=True)
         self.cm_docs = Gtk.Stack(vexpand=True, hexpand=True)
         shelf = vbox(block("Books", self.cm_books, right=self.docs_status, spacing=12), margin_start=20, margin_end=20, margin_top=12, margin_bottom=12)
@@ -107,7 +108,7 @@ class ChartLibrary(AddPage):
             b.set_child(vbox(hbox(L(name, "head", wrap=False, ellipsize=3, hexpand=True), L(f"{size / 1e9:.1f} GB" if size > 1e8 else f"{size / 1e6:.0f} MB", "sm", wrap=False), spacing=8), L(about, "sm", wrap=False, ellipsize=3), spacing=0,
                              valign=Gtk.Align.CENTER))
             b.connect("clicked", lambda _b, u=url: self.cm_open_book(u))
-            self.cm_books.attach(b, i % 3, i // 3, 1, 1)
+            self.cm_books.attach(b, i % across(3, 1), i // across(3, 1), 1, 1)
 
     # ------------------------------------------------------------------ Ask
     def cm_wrong(self, key):
@@ -131,12 +132,13 @@ class ChartLibrary(AddPage):
         self.ask_status.connect("notify::label", lambda w, _p: w.set_visible(bool(w.get_text())))
         css(self.ask_entry, "")
         self.ask_entry.set_placeholder_text("Ask about first aid, frequencies, repairs, knots, or write: log VE3ABC 20m SSB 59")
-        bar = hbox(self.ask_entry, self.ask_btn, self.ask_web, spacing=12, cls="console-bar low")
+        bar = Columns(hbox(self.ask_entry, self.ask_btn, spacing=12, hexpand=True), self.ask_web, spacing=12, phone_only=True, css_classes=["console-bar", "low"])
         self.ask_web.set_label("Search the web too")
         examples = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
         for i, q in enumerate(EXAMPLES):
             b = button(q, lambda q=q: (self.ask_entry.set_text(q), self.on_ask()), "key plain")
             examples.attach(b, i % 2, i // 2, 1, 1)
+        regrid(examples, 2, 1)
         start = block("For example", examples, L("Answers are word for word from the books, the frequency list and the log, or there is none. Nothing is made up. "
                                                  "In an emergency call 911, or channel 16, 156.800 MHz.", "sm"), spacing=12)
         self.ask_answer.set_wrap_mode(Pango.WrapMode.WORD_CHAR)
@@ -144,6 +146,7 @@ class ChartLibrary(AddPage):
         wrong = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
         for i, (k, c) in enumerate(list(answers.howto_cards()["cards"].items())):
             wrong.attach(button(c["title"], lambda k=k: self.cm_wrong(k), "key plain"), i % 3, i // 3, 1, 1)
+        regrid(wrong, 3, 2)
         self.cm_wrong_list = block("If something goes wrong", wrong, L("Official advice, on the device. Injuries: ask, for example for a burn or a broken arm.", "sm"), spacing=10)
         sources = block("Sources", fitted(self.ask_sources), hbox(button("If something goes wrong", lambda: self.cm_wrong(None), "key small")), spacing=6, vexpand=True)
         self.ask_cards = (answer, sources)

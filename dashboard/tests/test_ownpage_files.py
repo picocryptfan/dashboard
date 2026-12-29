@@ -18,6 +18,7 @@ PAGE = """<!doctype html><title>t</title><input type=file id=f><script>
 const say = d => radioPage.send(d), f = document.getElementById('f');
 f.onchange = async () => { try { const u = new Uint8Array(await f.files[0].arrayBuffer()); say({read: u.length, right: u.every((x, i) => x === i %% 251)}) } catch (e) { say({read: String(e)}) } };
 function save() { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([Uint8Array.from({length: %d}, (_, i) => i %% 251)])); a.download = 'backup.bin'; document.body.append(a); a.click() }
+say({files: radioPage.files});
 fetch('https://example.org/').then(() => say({net: 'open'}), () => say({net: 'closed'}));
 </script>""" % SIZE
 
@@ -73,7 +74,7 @@ def go(app):
 app = Adw.Application(application_id="org.example.ownpage.test", flags=Gio.ApplicationFlags.NON_UNIQUE)
 app.connect("activate", go)
 app.run([])
-assert got.get("net") == "closed", got
+assert got.get("net") == "closed" and got.get("files") is True, got
 assert names[:1] == ["backup.bin"] and os.path.getsize(OUT) == SIZE, ("not saved", names)
 assert got.get("read") == SIZE and got["right"], got
 print("files in and out of a radio's page: all passed")

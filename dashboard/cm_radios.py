@@ -9,7 +9,7 @@ import rounds
 import tips
 from cm_radio import block, sheet, take
 from ui import L, button, clear, hbox, keyboard_on_focus, toggle_group, vbox
-from upright import Columns
+from upright import Columns, SideList, soft, widths
 
 STEPS = [("short", "In short"), ("have", "Radios and antennas"), ("connect", "Connect a radio"), ("who", "Who does what"), ("rounds", "Rounds"), ("tips", "Suggestions")]
 SAYS = {
@@ -80,7 +80,7 @@ def in_short(settings, there, sea):
 
 class RadiosPage:
     def radios_page(self):
-        self.ra_steps = Gtk.Stack(vexpand=True, hexpand=True, vhomogeneous=False)
+        self.ra_steps = Gtk.Stack(vexpand=True, hexpand=True, vhomogeneous=False, hhomogeneous=False)
         self.ra_words = vbox(spacing=14)
         self.ra_steps.add_named(self.ra_words, "short")
         self.ra_have_box = hbox(self.ra_have(), spacing=0)
@@ -90,7 +90,7 @@ class RadiosPage:
         self.radio_box.set_spacing(5)
         self.ra_steps.add_named(vbox(self.ra_have_box, self.mal_row, spacing=12), "have")
         self.ra_steps.add_named(self.radio_box, "who")
-        now = vbox(L("The receiver now", "body", wrap=False), self.sdr_job, self.sdr_job_lbl, self.rounds_rest_box, spacing=10)
+        now = vbox(L("The receiver now", "body", wrap=False), SideList(self.sdr_job), self.sdr_job_lbl, self.rounds_rest_box, spacing=10)
         self.sdr_job.set_halign(Gtk.Align.START)
         self.rounds_rest_box.set_margin_top(18)
         for w in (now, self.rounds_hops_box):
@@ -100,7 +100,8 @@ class RadiosPage:
         self.ra_pick = toggle_group(STEPS, None, self.ra_show)
         self.ra_say = L("", "body", hexpand=True)
         self.ra_next = button("Next", self.ra_go_on, "key main")
-        page = sheet(self.ra_pick, hbox(self.ra_say, self.ra_next, spacing=20), self.ra_steps, spacing=14, vexpand=True)
+        self.ra_next.set_valign(Gtk.Align.CENTER)
+        page = sheet(SideList(self.ra_pick), hbox(self.ra_say, self.ra_next, spacing=20), self.ra_steps, spacing=14, vexpand=True)
         self.ra_pick.set_active_name("short" if self.settings.get("radios_seen") else "have")
         return page
 
@@ -156,7 +157,7 @@ class RadiosPage:
             own.set_visible(kind == "own")
             pick = toggle_group(radios.ANTENNAS, kind, lambda k, r=r: k and self.on_antenna(r, k))
             pick.set_valign(Gtk.Align.CENTER)
-            box.append(hbox(vbox(L(name, "head", wrap=False), state, spacing=0, hexpand=True), own, pick, spacing=14))
+            box.append(Columns(vbox(L(name, "head", wrap=False), state, spacing=0, hexpand=True), own, pick, spacing=14, phone_only=True))
         return box
 
     def on_antenna(self, r, kind=None):
@@ -180,13 +181,13 @@ class RadiosPage:
             sw = Gtk.Switch(active=s.get(key, on), valign=Gtk.Align.CENTER)
             sw.connect("notify::active", lambda w, _p: self.on_tip_set(key, w.get_active()))
             return sw
-        rows = [hbox(L("Suggest what is worth a visit now", "body", wrap=False, hexpand=True), switch("on", True), spacing=12)]
-        rows += [hbox(L(name, "body", wrap=False, hexpand=True), switch(k, True), spacing=12) for k, name in tips.KINDS]
-        rows += [hbox(vbox(L("The transceiver may go there by itself", "body", wrap=False), L("When nobody used it for ten minutes, never while it sends. It says so before, and comes back after.", "sm"),
+        rows = [hbox(soft(L("Suggest what is worth a visit now", "body", wrap=False, hexpand=True)), switch("on", True), spacing=12)]
+        rows += [hbox(soft(L(name, "body", wrap=False, hexpand=True)), switch(k, True), spacing=12) for k, name in tips.KINDS]
+        rows += [hbox(vbox(soft(L("The transceiver may go there by itself", "body", wrap=False)), L("When nobody used it for ten minutes, never while it sends. It says so before, and comes back after.", "sm"),
                            spacing=0, hexpand=True), switch("auto", False), spacing=12)]
         self.ra_next_tips = vbox(spacing=6)
         left = vbox(*rows, spacing=8)
-        left.set_size_request(560, -1)
+        widths(left, 560, -1)
         return Columns(left, block("Coming up", self.ra_next_tips, hexpand=True), spacing=40)
 
     def on_tip_set(self, key, on):

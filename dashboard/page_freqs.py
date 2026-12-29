@@ -7,6 +7,7 @@ import datalayers
 import freqdb
 import sdrtx
 import units
+import upright
 from sdr_banks import MODES
 from icons import sym
 from ui import L, button, clear, hbox, icon_button, keyboard_on_focus, typing_popover, vbox
@@ -93,7 +94,7 @@ class FreqPage:
         save.connect("clicked", lambda *_: self.on_fav_add(add_btn))
         form = vbox(L("Add a frequency", "card-title"), self.fav_name, self.fav_mhz, self.fav_mode, self.fav_notes,
                     save, spacing=8)
-        form.set_size_request(340, -1)
+        form.set_size_request(316 if upright.phone else 340, -1)
         for m in ("start", "end", "top", "bottom"):
             getattr(form, f"set_margin_{m}")(12)
         add_btn.set_popover(typing_popover(form))

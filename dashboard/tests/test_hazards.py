@@ -184,9 +184,10 @@ def test_fires():
 def test_many_fires_are_quick():
     head = "latitude,longitude,acq_date,acq_time,confidence\n"
     rows = "".join(f"{50 + i % 200 * 0.004:.4f},{-75 + i // 200 * 0.006:.4f},2026-07-01,512,nominal\n" for i in range(40_000))
-    t = time.time()
+    t = time.process_time()                     # its own work, not what else is going on beside it
     r = reports.satellite_fires([head + rows])
-    assert time.time() - t < 6 and 20 < len(r) < 400 and all(h["radius_m"] < 25_000 for h in r), (time.time() - t, len(r))
+    used = time.process_time() - t
+    assert used < 6 and 20 < len(r) < 400 and all(h["radius_m"] < 25_000 for h in r), (used, len(r))
 
 
 def message(no, title, where, text, date="2026-12-25 18:46 UTC"):

@@ -17,6 +17,7 @@ import units
 import upright
 from cm_amateur import ChartAmateur
 from cm_connect import Connected
+from cm_phone import PhoneFrame
 from cm_library import ChartLibrary
 from cm_map import ChartMap, css, kids, take
 from cm_radio import ChartRadio
@@ -256,6 +257,8 @@ class ChartShell:
             w.set_margin_start(20 if up else 0)
             w.set_hexpand(up)
             w.get_first_child().set_hexpand(up)
+        if upright.phone or self.ph_on:
+            self.ph_turn(upright.phone)
         self.show_where()
 
     def copy_grid(self):
@@ -281,10 +284,12 @@ class ChartShell:
             b.connect("clicked", lambda _b, n=name: self.on_section(n))
             self.cm_sections[name] = b
             six.append(b)
+        self.cm_side_only = []
         if tabkeys():
             kb = icon_button("keyboard", "On-screen keyboard", "side-key")
             kb.connect("clicked", lambda *_: spawn([f"{HOME}/.local/bin/tabkeys"]))
             bar.append(kb)
+            self.cm_side_only = [kb]
         self.cm_dim = icon_button("dark_mode", "Dim, warm screen", "side-key", toggle=True)
         self.cm_dim.connect("clicked", lambda *_: spawn([f"{HOME}/.local/bin/night-mode"]))
         bar.append(self.cm_dim)
@@ -317,7 +322,7 @@ class ChartShell:
         for w in dict.fromkeys(self.cm_ends.values()):
             self.cm_tabs.append(w)
         self.cm_tabs_below = hbox(spacing=0, cls="tabs", halign=Gtk.Align.FILL, visible=False)
-        return vbox(self.cm_tabs, self.cm_tabs_below, spacing=0)
+        return vbox(self.cm_tabs, self.cm_tabs_below, self.make_phone_row(), spacing=0)
 
     def on_section(self, name):
         """Its last tab; its first one when it is open already."""
@@ -355,6 +360,7 @@ class ChartShell:
         for w in self.cm_ends.values():
             w.set_visible(w is self.cm_ends.get(page))
         self.cm_tabs_below.set_visible(upright.now and here != "map" and page in self.cm_ends)
+        self.ph_show(page, here)
         if here != "map":
             self.state.setdefault("cm_tab", {})[here] = page
 
@@ -377,13 +383,13 @@ class ChartShell:
             take(w)
         css(silence, "first")
         css(up, "")
-        self.cm_alarm_title, self.cm_alarm_more = L("", "title", wrap=False, ellipsize=3), L("", wrap=False, ellipsize=3)
+        self.cm_alarm_title, self.cm_alarm_more = L("", "title", wrap=False, ellipsize=3), upright.by_shape(L("", wrap=False, ellipsize=3), lambda w: (w.set_wrap(upright.phone), w.set_lines(3 if upright.phone else -1)))
         icon = Gtk.Image(icon_name=sym("anchor"), pixel_size=52, margin_start=24)
         up.set_margin_end(16)
         for b in (silence, up):
             b.set_valign(Gtk.Align.CENTER)
-        self.alarm_bar = hbox(icon, vbox(self.cm_alarm_title, self.cm_alarm_more, spacing=2, hexpand=True, valign=Gtk.Align.CENTER),
-                              silence, up, spacing=20, cls="alarm", visible=False)
+        self.alarm_bar = upright.Columns(hbox(icon, vbox(self.cm_alarm_title, self.cm_alarm_more, spacing=2, hexpand=True, valign=Gtk.Align.CENTER), spacing=20, hexpand=True),
+                                         hbox(silence, up, spacing=20), spacing=20, narrow=4, phone_only=True, css_classes=["alarm"], visible=False)
         seen = Gtk.GestureClick(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         seen.connect("pressed", lambda *_: self.stop_flashing())
         self.alarm_bar.add_controller(seen)
@@ -484,12 +490,12 @@ class ChartShell:
         for w in (self.chip_bat, self.chip_net):
             for c in ("good", "warn", "bad"):
                 w.remove_css_class(c)
-        n = len([a for a in self.weather.alerts() if a.get("here")])
+        n = len(self.weather.alerts_here(*self.home()))
         self.alert_badge.set_text(str(n))
 
 
 def make(Dashboard):
     """The program with this layout. (A function, because the first layout is the main program and can't be imported twice.)"""
-    class ChartDashboard(Connected, ChartShell, ChartMap, RadiosPage, ChartRadio, ChartWeather, ChartAmateur, ChartLibrary, ChartTablet, Dashboard):
+    class ChartDashboard(Connected, ChartShell, PhoneFrame, ChartMap, RadiosPage, ChartRadio, ChartWeather, ChartAmateur, ChartLibrary, ChartTablet, Dashboard):
         pass
     return ChartDashboard

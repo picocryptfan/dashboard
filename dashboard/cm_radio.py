@@ -20,6 +20,7 @@ import sdr_dsp
 import sdr_jobs
 import sigmarks
 import store
+import upright
 from cm_map import Panel, css, follow, inset, kids, take
 from cm_sigcard import SignalCard
 from falling import Clock
@@ -28,7 +29,7 @@ from icons import sym
 from page_sdr import DECODER_APPS, JOBS, TX_PRESETS, PortaMirror, Waterfall
 from sdr_ui import RANGE_PRESETS
 from ui import L, button, channel_button, clear, dropdown, hbox, icon_button, keyboard_on_focus, steady, toggle_group, two_taps, vbox
-from upright import Column, Columns
+from upright import Column, Columns, Flow, SideList, not_on_phones, not_on_tablets, see, widths
 
 MODES = [("fm", "FM"), ("am", "AM"), ("wbfm", "WFM"), ("usb", "USB"), ("lsb", "LSB")]
 SERVICES = (("Marine Ch ", "Marine", ""), ("Ch ", "Marine", ""), ("CB ", "CB", "CB "), ("FRS/GMRS ", "FRS, GMRS", "FRS "), ("NOAA WX", "Weather", "WX"), ("MURS ", "MURS", "MURS "))
@@ -71,6 +72,8 @@ def mark_word(m):
 
 
 def block(title, *children, right=None, spacing=8, **kw):
+    if isinstance(right, Gtk.Label) and not right.get_ellipsize():
+        right.set_ellipsize(3)                  # as long as there is room it is whole; on a phone there isn't always
     head = hbox(L(title, "title", wrap=False, hexpand=True), *([right] if right else []), spacing=8)
     return vbox(head, *children, spacing=spacing, cls="block", **kw)
 
@@ -580,9 +583,10 @@ class ChartRadio(SignalCard):
     def rewind_shape(self, line, text, keys):
         """In one line, to stand below something."""
         text.set_size_request(250, -1)
+        widths(line, -1, 230)
         for b in keys:
             b.set_valign(Gtk.Align.CENTER)
-        return hbox(*keys[:4], line, text, keys[4], spacing=8, cls="console-bar")
+        return Flow(*keys[:4], line, text, keys[4], spacing=8, cls="console-bar")
 
     def make_waterfall(self):
         return Falls(self)
@@ -639,7 +643,7 @@ class ChartRadio(SignalCard):
         self.cm_play = button("Listen", self.cm_play_or_stop, "key main tall", "play_arrow-fill")
         css(take(self.ls_rec_btn), "key tall")
         keys = hbox(self.cm_play, self.ls_rec_btn, button("Save", self.on_ls_save, "key tall", "star"), spacing=8, valign=Gtk.Align.CENTER)
-        head = hbox(self.cm_head, Gtk.Box(hexpand=True), meter, keys, spacing=14, cls="console-head")
+        head = Flow(self.cm_head, Gtk.Box(hexpand=True), meter, keys, spacing=14, cls="console-head")
         # the picture, and what it shows
         css(take(self.wf_range), "")
         self.cm_sweep = button("Start", lambda: self.on_wf_stop() if self.wf.proc else self.on_wf_start(), "key small", "play_arrow-fill")
@@ -647,7 +651,7 @@ class ChartRadio(SignalCard):
         self.wf_lbl.set_wrap(False)
         self.wf_lbl.set_ellipsize(3)
         self.wf_lbl.set_hexpand(True)
-        bar = hbox(self.wf_range, self.cm_sweep, self.wf_lbl, button("Save signal", self.on_wf_save, "key small", "star"), spacing=8, cls="console-bar")
+        bar = Flow(self.wf_range, self.cm_sweep, self.wf_lbl, button("Save signal", self.on_wf_save, "key small", "star"), spacing=8, cls="console-bar")
         # what one reaches for while listening
         self.cm_mode = toggle_group(MODES, "fm", self.cm_set_mode)
         self.ls_mod.connect("notify::selected", lambda *_: self.cm_mode.set_active_name(MODES[self.ls_mod.get_selected()][0]))
@@ -657,8 +661,8 @@ class ChartRadio(SignalCard):
             b.connect("clicked", lambda b, n=name: self.cm_beside(n if b.get_active() else "bank"))
             self.cm_side_keys[name] = b
         self.flt_nr.add_css_class("inline")
-        sliders = hbox(slider("Squelch", self.flt_sq), slider("Noise reduction", self.flt_nr_amt, take(self.flt_nr)), spacing=20, homogeneous=True, hexpand=True)
-        controls = hbox(sliders, self.cm_mode, *self.cm_side_keys.values(), spacing=10, cls="console-keys")
+        sliders = Columns(slider("Squelch", self.flt_sq), slider("Noise reduction", self.flt_nr_amt, take(self.flt_nr)), spacing=20, homogeneous=True, hexpand=True, phone_only=True)
+        controls = Flow(sliders, self.cm_mode, *self.cm_side_keys.values(), spacing=10, cls="console-keys")
         self.cm_mode.set_valign(Gtk.Align.CENTER)
         for b in self.cm_side_keys.values():
             b.set_valign(Gtk.Align.CENTER)
@@ -671,6 +675,8 @@ class ChartRadio(SignalCard):
 
     def cm_beside(self, name):
         self.cm_beside_stack.set_visible_child_name(name)
+        if name != "bank":
+            see(self.cm_beside_stack)
         for n, b in self.cm_side_keys.items():
             b.set_active(n == name)
 
@@ -802,14 +808,14 @@ class ChartRadio(SignalCard):
         for e in (self.scan_start, self.scan_stop):
             take(e)
             e.set_hexpand(False)
-        band = hbox(presets, self.scan_start, L("to", "lb", wrap=False), self.scan_stop, L("MHz, every", "lb", wrap=False), take(self.scan_step), take(self.scan_mode), spacing=8)
+        band = Flow(presets, self.scan_start, L("to", "lb", wrap=False), self.scan_stop, L("MHz, every", "lb", wrap=False), take(self.scan_step), take(self.scan_mode), spacing=8)
         self.scan_stack.remove(self.scan_stack.get_child_by_name("range"))
         self.scan_stack.add_named(band, "range")
         self.scan_stack.set_visible_child_name(self.scan_cfg.get("kind", "bank"))
         self.scan_stack.set_hhomogeneous(False)
         kinds = toggle_group([("bank", "Bank"), ("range", "Band"), ("cat", "List")], self.scan_kind.get_active_name(), lambda k: k and self.scan_kind.set_active_name(k))
         kinds.set_valign(Gtk.Align.CENTER)
-        top = hbox(L("Scan", "head", wrap=False), kinds, take(self.scan_stack), spacing=14)
+        top = Flow(L("Scan", "head", wrap=False), kinds, take(self.scan_stack), spacing=14)
         css(take(self.sc_status), "name")
         self.sc_status.set_wrap(False)
         self.sc_status.set_ellipsize(3)
@@ -818,16 +824,16 @@ class ChartRadio(SignalCard):
         self.cm_scan_key = button("Scan", lambda: self.on_sdr_job("off") if sdr_jobs.current_job().startswith("scan") else self.on_scan2(), "key main tall", "play_arrow-fill")
         css(take(self.sc_hold_btn), "key tall")
         settings = self.cm_scan_settings = Gtk.ToggleButton(css_classes=["key", "tall"], label="Settings")
-        keys = hbox(self.cm_scan_key, button("Skip", lambda: self.scan_cmd("skip"), "key tall"), self.sc_hold_btn, button("Lock out", self.on_scan_lock_current, "key tall"), settings,
+        keys = Flow(self.cm_scan_key, button("Skip", lambda: self.scan_cmd("skip"), "key tall"), self.sc_hold_btn, button("Lock out", self.on_scan_lock_current, "key tall"), settings,
                     spacing=8, valign=Gtk.Align.CENTER)
-        now = hbox(self.cm_scan_mhz, vbox(self.sc_status, self.sc_sub, spacing=2, hexpand=True, valign=Gtk.Align.CENTER), keys, spacing=16, height_request=84)
+        now = Flow(self.cm_scan_mhz, vbox(self.sc_status, self.sc_sub, spacing=2, hexpand=True, valign=Gtk.Align.CENTER), keys, spacing=16, height_request=84)
         for w in (self.hits_list, self.rec_list, self.hits_lbl, self.rec_lbl, self.sc_lock_lbl):
             take(w)
         clear_hits = button("Clear", self.on_hits_clear, "key small")
         hits = block("Heard", fitted(self.hits_list), right=hbox(self.hits_lbl, clear_hits), vexpand=True)
         take(self.iq_secs)
         css(take(self.iq_btn), "key small")
-        recs = block("Recordings", fitted(self.rec_list), hbox(L("Raw samples", "lb", wrap=False), self.iq_secs, self.iq_btn, button("Stop", self.on_iq_stop, "key small"),
+        recs = block("Recordings", fitted(self.rec_list), Flow(L("Raw samples", "lb", wrap=False), self.iq_secs, self.iq_btn, button("Stop", self.on_iq_stop, "key small"),
                                                                Gtk.Box(hexpand=True), button("Folder", self.on_rec_folder, "key small")), right=self.rec_lbl, vexpand=True)
         css(self.sc_lock_lbl, "sm")
         params = block("Settings", slider("Squelch, above the noise", self.sc_sq), slider("Wait after a signal", self.sc_hang), slider("Stay at most", self.sc_dwell),
@@ -881,7 +887,7 @@ class ChartRadio(SignalCard):
     # ------------------------------------------------------------------ Satellites
     def sats_page(self):
         take(self.sat_list)
-        self.sat_list.connect("row-activated", lambda _l, r: hasattr(r, "found") and self.cm_show_pass(r.found))
+        self.sat_list.connect("row-activated", lambda _l, r: hasattr(r, "found") and (self.cm_show_pass(r.found), see(self.cm_sky)))
         css(take(self.sat_lbl), "sm")
         left = block("Next 24 hours", fitted(self.sat_list), self.sat_lbl, hexpand=True)
         self.cm_sky, self.cm_sat_name = Sky(), L("", "name", wrap=False, ellipsize=3)
@@ -1032,15 +1038,17 @@ class ChartRadio(SignalCard):
         test = block("Test", L("Into a dummy load.", "sm"), self.tx_test_row)
         for b in kids(self.tx_test_row)[:2]:
             css(b, "key")
+        test.remove(self.tx_test_row)
+        test.append(Flow(*[take(b) or b for b in kids(self.tx_test_row)], spacing=8))
         morse = block("Morse", self.tx_cw, button("Send Morse", self.on_tx_cw, "key"))
         aprs = block("Position", L("One APRS packet with your callsign and where you are.", "sm"), button("Send position", self.on_tx_aprs, "key", "location_on"))
         css(self.ptt_btn, "talk")
         css(self.tx_stop_btn, "stop")
-        self.tx_stop_btn.set_size_request(200, 88)
+        widths(self.tx_stop_btn, 200, 120, 88)
         self.ptt_btn.set_hexpand(True)
         self.cm_tx_line = Gtk.Box(css_classes=["on-air"], visible=False)
         follow(self.tx_stop_btn, "sensitive", self.cm_tx_line.set_visible)
-        page = sheet(hbox(head, Gtk.Box(hexpand=True), presets, spacing=16), self.tx_lbl, Columns(vbox(power, test, spacing=10), vbox(morse, aprs, spacing=10), spacing=32, homogeneous=True, vexpand=True),
+        page = sheet(Flow(head, Gtk.Box(hexpand=True), presets, spacing=16), self.tx_lbl, Columns(vbox(power, test, spacing=10), vbox(morse, aprs, spacing=10), spacing=32, homogeneous=True, vexpand=True),
                      L("Any frequency from 1 MHz to 6 GHz. Outside the amateur bands use a dummy load. The HackRF has strong harmonics: put a band-pass filter before any antenna.", "sm"),
                      hbox(self.ptt_btn, self.tx_stop_btn, spacing=12), spacing=5)
         page.set_vexpand(True)
@@ -1057,7 +1065,7 @@ class ChartRadio(SignalCard):
         self.pp_keys.set_column_spacing(8)
         self.pp_keys.set_row_spacing(8)
         side = vbox(block("Keys", self.pp_keys), block("Apps", hbox(self.pp_apps, button("Open", self.on_pp_app, "key"))), block("Text", self.pp_text),
-                    hbox(button("Send GPS and time", self.on_pp_sync, "key", "satellite_alt"), button("HackRF mode", self.on_pp_hackrf, "key"), spacing=8, homogeneous=True),
+                    Columns(button("Send GPS and time", self.on_pp_sync, "key", "satellite_alt"), button("HackRF mode", self.on_pp_hackrf, "key"), spacing=8, homogeneous=True, phone_only=True),
                     tick_row("Show its screen live", self.pp_live_switch), self.pp_lbl, spacing=10)
         css(self.pp_lbl, "sm")
         return Columns(self.pp_mirror, column(480, vbox(side, margin_start=20, margin_end=20, margin_top=8, margin_bottom=8)), spacing=0)
@@ -1076,7 +1084,7 @@ class ChartRadio(SignalCard):
             b.connect("toggled", lambda b, n=name: b.get_active() and self.on_freq_cat(n))
             side.append(b)
             self.freq_tabs[name] = b
-        self.freq_search = keyboard_on_focus(Gtk.SearchEntry(placeholder_text="Channel, MHz or use", width_request=250), self)
+        self.freq_search = widths(keyboard_on_focus(Gtk.SearchEntry(placeholder_text="Channel, MHz or use"), self), 250, 120)
         self.freq_search.connect("search-changed", lambda *_: self.fill_freqs())
         add = self.freq_adder()
         css(add, "tab-key")
@@ -1089,17 +1097,18 @@ class ChartRadio(SignalCard):
         make.connect("setup", self.cm_freq_setup)
         make.connect("bind", self.cm_freq_bind)
         table = self.cm_freq_table = Gtk.ListView(model=self.cm_freq_sel, factory=make, css_classes=["freq-table"], single_click_activate=False)
-        head = hbox(L("Channel", "lb", wrap=False, width_request=150), L("MHz", "lb", wrap=False, width_request=96, xalign=1), L("Mode", "lb", wrap=False, width_request=74, margin_start=16),
-                    L("Use", "lb", wrap=False, hexpand=True), self.freq_count, spacing=0, height_request=32, margin_start=14, margin_end=14)
+        head = hbox(widths(L("Channel", "lb", wrap=False), 150, 84), widths(L("MHz", "lb", wrap=False, xalign=1), 96, 80), not_on_phones(L("Mode", "lb", wrap=False, width_request=74, margin_start=16)),
+                    not_on_tablets(Gtk.Box(width_request=12)), L("Use", "lb", wrap=False, hexpand=True), self.freq_count, spacing=0, height_request=32, margin_start=14, margin_end=14)
         middle = vbox(head, fitted(table), hbox(self.freq_note, margin_start=14, margin_end=14, margin_top=8, margin_bottom=8, height_request=52), spacing=0, hexpand=True, cls="middle")
         self.cm_freq_box = vbox(spacing=10, margin_start=20, margin_end=20, margin_top=12, margin_bottom=12)
         self.fill_freqs()
-        return Columns(hbox(side, middle, spacing=0), Gtk.ScrolledWindow(child=self.cm_freq_box, hscrollbar_policy=Gtk.PolicyType.NEVER, width_request=372), spacing=0, heights={1: 330})
+        return Columns(Columns(SideList(side), middle, spacing=0, phone_only=True, heights={1: 440}), Gtk.ScrolledWindow(child=self.cm_freq_box, hscrollbar_policy=Gtk.PolicyType.NEVER, width_request=372), spacing=0, heights={1: 330})
 
     @staticmethod
     def cm_freq_setup(_f, item):
-        line = hbox(L("", "num", wrap=False, ellipsize=3, width_request=150), L("", "num", wrap=False, xalign=1, width_request=96), L("", "body", wrap=False, ellipsize=3, width_request=74, margin_start=16),
-                    L("", "body", wrap=False, ellipsize=3, hexpand=True), Gtk.Image(), spacing=0, height_request=47, margin_start=14, margin_end=14)
+        line = hbox(widths(L("", "num", wrap=False, ellipsize=3), 150, 84), widths(L("", "num", wrap=False, xalign=1), 96, 80),
+                    not_on_phones(L("", "body", wrap=False, ellipsize=3, width_request=74, margin_start=16)), L("", "body", wrap=False, ellipsize=3, hexpand=True, margin_start=12 if upright.phone else 0), Gtk.Image(),
+                    spacing=0, height_request=47, margin_start=14, margin_end=14)
         item.set_child(line)
 
     @staticmethod
@@ -1209,11 +1218,11 @@ class ChartRadio(SignalCard):
             b.set_visible(False)
         css(self.sig_head, "sm")
         css(self.sig_name, "name")
-        head = hbox(self.sig_said, self.sig_rx, self.sig_mic, self.sig_file, spacing=8)
+        head = Flow(self.sig_said, self.sig_rx, self.sig_mic, self.sig_file, spacing=8)
         left = vbox(hbox(self.sig_entry, self.sig_cat, spacing=8), self.sig_head, fitted(self.sig_list), spacing=6, cls="block")
         flat = Adw.Clamp(orientation=Gtk.Orientation.VERTICAL, unit=Adw.LengthUnit.PX, maximum_size=190, tightening_threshold=190, child=self.sig_pic, hexpand=True)       # or a tall picture leaves no room for the words
         pics = hbox(vbox(L("In the library", "lb"), flat, spacing=4, hexpand=True), self.sig_mine_box, spacing=14, valign=Gtk.Align.START)
-        right = vbox(hbox(self.sig_name, self.sig_forget, self.sig_ask, self.sig_play, spacing=8), pics,
+        right = vbox(Flow(self.sig_name, self.sig_forget, self.sig_ask, self.sig_play, spacing=8), pics,
                      fitted(vbox(self.sig_facts, self.sig_text, L("Signal Identification Wiki (sigidwiki.com), packed by the Artemis project", "sm"), spacing=10)), spacing=8, cls="block", hexpand=True)
         right.set_visible(False)                # until a signal is chosen: opening one shows its Play key
         self.sig_play.connect("notify::visible", lambda w, _p: right.set_visible(w.get_visible()))

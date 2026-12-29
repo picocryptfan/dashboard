@@ -558,7 +558,7 @@ class SpokenAsk:
                 if where and not p:
                     text = f"I don't know where {where} is."
                 else:
-                    d = self.weather.data if not p else None
+                    d = self.weather.data if not p and not self.weather.away(*me) else None
                     if p:
                         k = self.weather.key(*at)
                         self.weather.look(*at)

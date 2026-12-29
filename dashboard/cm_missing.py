@@ -9,6 +9,7 @@ import feeds
 import missing
 import update
 from ui import L, button, hbox, keyboard_on_focus, toggle_group, typing_popover, vbox
+from upright import widths
 
 
 class MissingKey:
@@ -103,7 +104,7 @@ class MissingKey:
         steps.add_named(vbox(L(word, "head", wrap=False), *rows, words, link, tech, note, hbox(waiting, Gtk.Box(hexpand=True), ask, spacing=10),
                                   spacing=10), "form")
         steps.set_visible_child_name("form")
-        pop = typing_popover(vbox(steps, width_request=520, margin_top=12, margin_bottom=12, margin_start=12, margin_end=12))
+        pop = typing_popover(vbox(widths(steps, 520, 330), margin_top=12, margin_bottom=12, margin_start=12, margin_end=12))
         pop.connect("map", fresh)
         pop.connect("map", lambda *_: (steps.set_visible_child_name("form"), wrong()))
         pop.steps, pop.word = steps, word

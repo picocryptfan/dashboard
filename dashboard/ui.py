@@ -12,6 +12,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 import look  # noqa: E402
+import upright  # noqa: E402
 from icons import sym  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -247,12 +248,16 @@ def tile(label, value="—", unit="", size="value-m"):
 def face(btn, label=None, icon=None):
     """What a button shows: an icon, a text, or both."""
     if label and icon:
-        btn.set_child(hbox(Gtk.Image(icon_name=sym(icon)), Gtk.Label(label=label), spacing=8, halign=Gtk.Align.CENTER))
+        words = Gtk.Label(label=label)
+        btn.set_child(hbox(Gtk.Image(icon_name=sym(icon)), words, spacing=8, halign=Gtk.Align.CENTER))
     elif icon:
         btn.set_icon_name(sym(icon))
     else:
         btn.set_label(label)
-        btn.get_child().set_justify(Gtk.Justification.CENTER)
+        words = btn.get_child()
+        words.set_justify(Gtk.Justification.CENTER)
+    if label and " " in label:
+        upright.soft(words)
 
 
 def icon_button(icon, tip=None, cls="fab", toggle=False, label=None):

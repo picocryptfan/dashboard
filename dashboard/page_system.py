@@ -14,6 +14,7 @@ import sdr_jobs
 import smallwin
 import store
 import units
+import upright
 from credits import CREDITS
 from geo import fmt_dm
 from icons import sym
@@ -187,7 +188,7 @@ class SystemPage:
     def pick_from(self, btn, title, rows):
         """A short list to choose from, beside a button: [(widget)]."""
         pop = smallwin.new(child=vbox(L(title, "card-title"), *rows, spacing=8, margin_top=12, margin_bottom=12, margin_start=12,
-                                      margin_end=12, width_request=380))
+                                      margin_end=12, width_request=316 if upright.phone else 380))
         pop.set_parent(btn)
         pop.connect("closed", lambda p: GLib.idle_add(lambda: p.unparent() and False))
         pop.popup()

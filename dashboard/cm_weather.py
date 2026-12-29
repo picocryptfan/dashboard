@@ -13,6 +13,7 @@ import hazards
 import look
 import radio
 import units
+import upright
 from cm_map import css, kids, take
 from cm_coast import CoastPage
 from cm_radio import block, column, fitted, sheet
@@ -20,7 +21,7 @@ from icons import sym
 from look import write
 from page_weather import HourlyChart, TideChart, iso_local, moon_phase
 from ui import L, clear, hbox, typing_popover, vbox
-from upright import Columns
+from upright import Columns, not_on_phones, see, widths
 
 WINDS = {p: i * 22.5 for i, p in enumerate("N NNE NE ENE E ESE SE SSE S SSW SW WSW W WNW NW NNW".split())}
 NAMES = dict(zip(("N", "NE", "E", "SE", "S", "SW", "W", "NW"), ("North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest")))
@@ -60,7 +61,7 @@ class Hours(HourlyChart):
         hours = [dict(x, t=datetime.fromisoformat(x["time"].replace("Z", "+00:00")).timestamp()) for x in self.hours if x.get("temp") is not None]
         ink, ink2, info, caution = (look.rgb(k) for k in ("ink", "ink2", "info", "caution"))
         if len(hours) < 3:
-            write(cr, "The hourly forecast comes with the next update.", w / 2, h / 2, ink2, 17)
+            write(cr, "The hourly forecast comes with the next update.", w / 2, h / 2, ink2, 17 if w > 350 else 15)
             return
         left, right = 52, 10
         t0, t1 = hours[0]["t"], hours[-1]["t"]
@@ -128,7 +129,8 @@ class Hours(HourlyChart):
         for i in range(0, len(hours), 3):
             x = hours[i]
             at = max(left + 14, min(w - right - 14, X(x["t"])))
-            write(cr, "Now" if i == 0 and abs(x["t"] - time.time()) < 5400 else time.strftime("%H", time.localtime(x["t"])), at, 17, ink if i == 0 else ink2, 15)
+            if i != 3 or at - left - 14 > 34:       # on a phone "Now" needs the room of the next one
+                write(cr, "Now" if i == 0 and abs(x["t"] - time.time()) < 5400 else time.strftime("%H", time.localtime(x["t"])), at, 17, ink if i == 0 else ink2, 15)
             if x.get("wind") is None:
                 continue
             if x.get("dir") in WINDS:       # an arrow with the wind
@@ -343,10 +345,10 @@ class ChartWeather(CoastPage):
         self.w_place_sub.set_wrap(False)
         css(self.w_gps, "key")
         self.w_gps.connect("clicked", lambda *_: pop.popdown())
-        box = vbox(self.w_entry, self.w_hints, self.w_gps, spacing=8, width_request=400, margin_top=10, margin_bottom=10, margin_start=10, margin_end=10)
+        box = widths(vbox(self.w_entry, self.w_hints, self.w_gps, spacing=8, margin_top=10, margin_bottom=10, margin_start=10, margin_end=10), 400, 330)
         pop = self.cm_place_pop = typing_popover(box)
         b = Gtk.MenuButton(popover=pop, css_classes=["tab-key"])
-        b.set_child(hbox(Gtk.Image(icon_name=sym("search")), L("Other place", wrap=False), spacing=10))
+        b.set_child(hbox(Gtk.Image(icon_name=sym("search")), not_on_phones(L("Other place", wrap=False)), spacing=10))
         return hbox(vbox(self.w_place, self.w_place_sub, spacing=0, valign=Gtk.Align.CENTER), b, spacing=14)
 
     def set_wx_place(self, place):
@@ -384,7 +386,7 @@ class ChartWeather(CoastPage):
         return vbox(self.cm_warn, sheet(Columns(column(290, now), vbox(ahead, self.cm_day_row, self.cm_day_text, spacing=10, hexpand=True), spacing=28, vexpand=True)), spacing=0)
 
     def fill_weather(self, d, alerts):
-        self.cm_source = d.get("source") or "Environment Canada"
+        self.cm_shown = d
         super().fill_weather(d, alerts)
         pos = (d.get("lat"), d.get("lon")) if d.get("lat") is not None else self.home()
         self.cm_hours.pos = self.cm_tide.pos = pos
@@ -414,11 +416,14 @@ class ChartWeather(CoastPage):
                 days.append([p])
         self.cm_days = days[:7]
         clear(self.cm_day_row)
+        self.cm_day_row.set_orientation(Gtk.Orientation.VERTICAL if upright.phone else Gtk.Orientation.HORIZONTAL)      # one below the other on a phone
         first = None
         for i, day in enumerate(self.cm_days):
             p = day[0]
             temps = hbox(*(L(f"{q['temp']}°".replace("-", "−"), "num l" if q is p else "num m late", wrap=False) for q in day if q.get("temp") is not None), spacing=4)
-            b = Gtk.ToggleButton(child=vbox(L(p["name"], "num s", wrap=False, ellipsize=3), hbox(Gtk.Image(icon_name=sym(sign(p.get("short") or p.get("text"), p.get("cls") == "low")), pixel_size=28), temps, spacing=8),
+            b = Gtk.ToggleButton(child=hbox(L(p["name"], "num s", wrap=False, ellipsize=3, width_chars=10), Gtk.Image(icon_name=sym(sign(p.get("short") or p.get("text"), p.get("cls") == "low")), pixel_size=28),
+                                            temps, L(p.get("short") or "", "sm", wrap=False, ellipsize=3, hexpand=True, xalign=1), spacing=10) if upright.phone else
+                                 vbox(L(p["name"], "num s", wrap=False, ellipsize=3), hbox(Gtk.Image(icon_name=sym(sign(p.get("short") or p.get("text"), p.get("cls") == "low")), pixel_size=28), temps, spacing=8),
                                             L(p.get("short") or "", "sm", wrap=False, ellipsize=3), spacing=3))
             if first:
                 b.set_group(first)
@@ -439,21 +444,22 @@ class ChartWeather(CoastPage):
     # ------------------------------------------------------------------ Warnings
     def warnings_page(self):
         self.cm_alert_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["rows"])
-        self.cm_alert_list.connect("row-activated", lambda _l, r: self.show_alert(r.get_index()))
+        self.cm_alert_list.connect("row-activated", lambda _l, r: (self.show_alert(r.get_index()), see(self.cm_alert_text)))
         self.cm_alert_title, self.cm_alert_where, self.cm_alert_text = L("", "name"), L("", "sm"), L("", "say", selectable=False)
         self.cm_alerts = []
-        left = block("In force", fitted(self.cm_alert_list))
+        left = self.cm_alert_left = column(430, block("In force", fitted(self.cm_alert_list)))
         right = vbox(self.cm_alert_title, self.cm_alert_where, fitted(self.cm_alert_text), spacing=6, cls="block", hexpand=True)
-        return sheet(Columns(column(430, left), right, spacing=32, vexpand=True))
+        return sheet(Columns(left, right, spacing=32, vexpand=True))
 
     def fill_warnings(self, alerts):
         self.cm_alerts = alerts
-        self.cm_no_warning = self.none_in_force(getattr(self, "cm_source", ""))
+        self.cm_no_warning = self.none_known(getattr(self, "cm_shown", {}))
         count = getattr(self, "cm_warn_count", None)
         if count:
             count.set_visible(bool(alerts))
             count.set_text(str(len(alerts)))
         self.cm_warn.set_visible(bool(alerts))
+        self.cm_alert_left.set_visible(bool(alerts) or not upright.phone)           # a phone has no room for an empty list
         clear(self.cm_alert_list)
         for a in alerts:
             strong = a["type"] in ("warning", "watch")
@@ -467,6 +473,18 @@ class ChartWeather(CoastPage):
             self.cm_warn_more.set_text(f"All {len(alerts)}" if len(alerts) > 1 else "Read it")
             (self.cm_warn.remove_css_class if a["type"] in ("warning", "watch") else self.cm_warn.add_css_class)("mild")
         self.show_alert(min(self.cm_alert, max(0, len(alerts) - 1)))
+
+    def none_known(self, d):
+        """(title, text) when there is no warning: only what is really known, for the place and the time it was asked for."""
+        if not d.get("fetched"):
+            return "Not known yet", "Warnings come with internet."
+        at = time.strftime("%H:%M" if self.weather.age_h(d) < 12 else "%A %H:%M", time.localtime(d["fetched"]))
+        afar = None if self.state.get("wx_place") else self.wx_from_afar(self.home())
+        if afar:
+            return "Not known here", f"The last look was at {at} for {afar[0]}, and there were none. What is in force where you are comes with internet."
+        if self.weather.age_h(d) >= 3:
+            return f"No warnings at {at}", "There was no internet since then. A newer one would not be shown here."
+        return "No warnings here", self.none_in_force(d.get("source") or "Environment Canada")
 
     @staticmethod
     def none_in_force(source):
@@ -484,8 +502,8 @@ class ChartWeather(CoastPage):
     def show_alert(self, i):
         self.cm_alert = i
         a = self.cm_alerts[i] if i < len(self.cm_alerts) else None
-        self.cm_alert_title.set_text((a["name"] or "").capitalize() if a else "No warnings here")
-        self.cm_alert_where.set_text(f"{a['area']}, {self.alert_until(a)}" if a else self.cm_no_warning)
+        self.cm_alert_title.set_text((a["name"] or "").capitalize() if a else self.cm_no_warning[0])
+        self.cm_alert_where.set_text(f"{a['area']}, {self.alert_until(a)}" if a else self.cm_no_warning[1])
         self.cm_alert_text.set_text(a["text"] if a else "")
         for r in kids(self.cm_alert_list):
             (r.add_css_class if r.get_index() == i else r.remove_css_class)("on")
@@ -505,7 +523,7 @@ class ChartWeather(CoastPage):
         self.vhf_list.set_column_homogeneous(True)
         heard = block("Heard on the radio", self.vhf_lbl, self.vhf_btn, self.vhf_nav, fitted(self.vhf_list), spacing=10, margin_top=12, margin_bottom=12, margin_end=20, margin_start=20)
         left = Gtk.ScrolledWindow(child=self.cm_zones, hscrollbar_policy=Gtk.PolicyType.NEVER, width_request=212)
-        return Columns(hbox(left, vbox(fitted(self.cm_zone_text), cls="middle", hexpand=True), spacing=0), column(420, heard), spacing=0)
+        return Columns(Columns(left, vbox(fitted(self.cm_zone_text), cls="middle", hexpand=True, vexpand=True), spacing=0, phone_only=True), column(420, heard), spacing=0)
 
     def fill_marine(self, d):
         self.cm_marine = d.get("marine", [])
@@ -550,7 +568,8 @@ class ChartWeather(CoastPage):
         self.cm_tide_rows, self.cm_sun_rows, self.cm_moon, self.cm_moon_text = vbox(spacing=0), vbox(spacing=0), Moon(), L("", "body")
         now = block("Tide now", hbox(self.cm_tide_now, L("m", "unit", wrap=False, valign=Gtk.Align.END, margin_bottom=12), spacing=6), self.cm_tide_way, self.cm_tide_where, spacing=4)
         two = block("Two days", self.cm_tide, right=L("Metres above chart datum: add it to the depth on the chart", "sm", wrap=False), hexpand=True, vexpand=True)
-        below = hbox(block("Highs and lows", self.cm_tide_rows), block("Sun", self.cm_sun_rows), block("Moon", hbox(self.cm_moon, self.cm_moon_text, spacing=16)), spacing=32, homogeneous=True)
+        below = Columns(block("Highs and lows", self.cm_tide_rows), block("Sun", self.cm_sun_rows), block("Moon", hbox(self.cm_moon, self.cm_moon_text, spacing=16)), spacing=32,
+                        homogeneous=True, phone_only=True)
         return sheet(Columns(column(268, now), two, spacing=32, vexpand=True), below, spacing=14)
 
     def fill_tides_sun(self, pos):

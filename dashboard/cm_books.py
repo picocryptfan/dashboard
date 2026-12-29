@@ -14,6 +14,7 @@ from cm_missing import MissingKey
 from cm_radio import sheet
 from page_downloads import gb
 from ui import L, button, clear, hbox, keyboard_on_focus, steady, toggle_group, two_taps, vbox
+from upright import Columns, Flow, across, not_on_phones, widths
 
 ROWS = 5                    # of two books each
 
@@ -59,25 +60,26 @@ class AddPage(MissingKey):
         self.ad_lang.set_size_request(230, -1)
         self.ad_lang.connect("notify::selected", lambda *_: self.ad_lang_picked())
         self.ad_find = keyboard_on_focus(Gtk.SearchEntry(placeholder_text="Medicine, survival, repair, a city…", hexpand=True), self)
+        widths(self.ad_find, -1, 190)
         self.ad_find.connect("search-changed", lambda *_: self.ad_list(0))
         self.ad_count = L("", "sm", wrap=False)
         self.ad_prev, self.ad_next = button("Back", lambda: self.ad_list(self.ad_at - 2 * ROWS), "key small"), button("More", lambda: self.ad_list(self.ad_at + 2 * ROWS), "key small")
         self.ad_grid = Gtk.Grid(column_spacing=32, column_homogeneous=True, vexpand=True, valign=Gtk.Align.START)
-        self.ad_views.add_named(vbox(hbox(self.ad_lang, self.ad_find, self.ad_count, self.ad_prev, self.ad_next, spacing=10), self.ad_grid, spacing=8), "books")
+        self.ad_views.add_named(vbox(Flow(self.ad_lang, self.ad_find, self.ad_count, self.ad_prev, self.ad_next, spacing=10), self.ad_grid, spacing=8), "books")
         # own files
         self.ad_own = Gtk.Grid(column_spacing=32, column_homogeneous=True, vexpand=True, valign=Gtk.Align.START)
         self.ad_own_head = L("", "num s", wrap=False, hexpand=True)
         self.ad_views.add_named(vbox(
-            hbox(vbox(L("Maps and charts: MBTiles, KAP, GeoTIFF. Tracks: GPX, KML, GeoJSON. Addresses: CSV. Books: ZIM.", "body"),
+            Columns(vbox(L("Maps and charts: MBTiles, KAP, GeoTIFF. Tracks: GPX, KML, GeoJSON. Addresses: CSV. Books: ZIM.", "body"),
                       L("Documents: PDF, EPUB, Word, text. They are searched together with the books. The dashboard makes its own copy, your file stays as it is.", "body"), spacing=2, hexpand=True),
-                 button("Choose a file", lambda: self.ad_choose(False), "key main"), button("A whole folder", lambda: self.ad_choose(True), "key"), spacing=10),
+                 button("Choose a file", lambda: self.ad_choose(False), "key main"), button("A whole folder", lambda: self.ad_choose(True), "key"), spacing=10, phone_only=True),
             L("Charts locked to another program can't be opened here: Navionics, C-MAP, Garmin, o-charts, S-63.", "sm"),
             hbox(self.ad_own_head, button("Look again", self.ad_look, "key small", "refresh"), spacing=10), self.ad_own, spacing=10), "own")
         # programs
         self.ad_prog = Gtk.Grid(column_spacing=24, column_homogeneous=True, vexpand=True, valign=Gtk.Align.START)
         self.ad_views.add_named(vbox(L("The dashboard uses these programs of others. Take the ones for what you want to do. The system may ask for your password.", "sm"), self.ad_prog, spacing=8), "programs")
         GLib.timeout_add_seconds(3, steady(self.ad_tick))
-        page = sheet(hbox(L("Add to the library", "title", wrap=False, hexpand=True), self.missing_key(lambda: f"Library, {self.ad_what.get_active_name()}", "book"), self.ad_what, spacing=12), self.ad_views, hbox(self.ad_status, self.ad_stop, spacing=12, height_request=42), spacing=10, vexpand=True)
+        page = sheet(Flow(not_on_phones(L("Add to the library", "title", wrap=False, hexpand=True)), self.missing_key(lambda: f"Library, {self.ad_what.get_active_name()}", "book"), self.ad_what, spacing=12), self.ad_views, hbox(self.ad_status, self.ad_stop, spacing=12, height_request=42), spacing=10, vexpand=True)
         page.connect("map", lambda *_: self.ad_show(self.ad_what.get_active_name()))
         return page
 
@@ -149,7 +151,7 @@ class AddPage(MissingKey):
                     two_taps(end, "Sure?", lambda u=b["url"]: self.ad_job(["book", u]))
                 else:
                     end.connect("clicked", lambda _b, u=b["url"]: self.ad_job(["book", u]))
-            self.ad_grid.attach(self.ad_row(b["title"], f"{gb(b['size'])}. {b['about']}", end), i % 2, i // 2, 1, 1)
+            self.ad_grid.attach(self.ad_row(b["title"], f"{gb(b['size'])}. {b['about']}", end), i % across(2, 1), i // across(2, 1), 1, 1)
 
     # ------------------------------------------------------------------ own files
     def ad_look(self):
@@ -170,7 +172,7 @@ class AddPage(MissingKey):
         q = packs.queue()
         for i, (p, size) in enumerate(self.ad_files[:10]):
             end = L("Coming", "num s", wrap=False, xalign=0.5) if ["file", p] in q else button("Take in", lambda p=p: self.ad_job(["file", p]), "key small")
-            self.ad_own.attach(self.ad_row(os.path.basename(p), f"{gb(size)}, {os.path.basename(os.path.dirname(p))}", end), i % 2, i // 2, 1, 1)
+            self.ad_own.attach(self.ad_row(os.path.basename(p), f"{gb(size)}, {os.path.basename(os.path.dirname(p))}", end), i % across(2, 1), i // across(2, 1), 1, 1)
 
     def ad_choose(self, folder):
         d = Gtk.FileDialog(title="A folder with maps or documents" if folder else "A map, a chart, a track or a document", modal=True)
@@ -195,7 +197,7 @@ class AddPage(MissingKey):
             else:
                 end = button("Install", None, "key small")
                 two_taps(end, "Sure?", lambda p=p: self.ad_install(p))
-            self.ad_prog.attach(self.ad_row(p[0], p[1], end), i % 3, i // 3, 1, 1)
+            self.ad_prog.attach(self.ad_row(p[0], p[1], end), i % across(3, 1), i // across(3, 1), 1, 1)
 
     def ad_install(self, p):
         if self.testing:

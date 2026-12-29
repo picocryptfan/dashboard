@@ -18,6 +18,7 @@ import portapack
 import sdr_jobs
 import sigmarks
 import sdrtx
+import upright
 from icons import FONT
 from radio import wait_for_port
 from sdr_banks import MODES, guess_mode
@@ -587,8 +588,9 @@ class SdrPage(SdrTools):
         box = vbox(spacing=6)
         for task, (name, _who) in radios.TASKS.items():
             now = self.radio_now[task] = L("", "sm", wrap=False)
-            box.append(hbox(vbox(L(name, "body", wrap=False), now, spacing=0, hexpand=True),
-                            self.radio_choice(task), spacing=14))
+            keys = self.radio_choice(task)
+            box.append(upright.Columns(vbox(L(name, "body", wrap=False), now, spacing=0, hexpand=True),
+                                       keys if isinstance(keys, Gtk.DropDown) else upright.SideList(keys), spacing=14, phone_only=True, narrow=6))
         sw = Gtk.Switch(active=self.settings.get("radio_others", True), valign=Gtk.Align.CENTER)
         sw.connect("notify::active", lambda s, _p: (self.settings.__setitem__("radio_others", s.get_active()), self.save_settings(), self.show_radio_choices(self.radios_there())))
         box.append(hbox(L("Another one takes over when it isn't there", "body", hexpand=True), sw, spacing=10))

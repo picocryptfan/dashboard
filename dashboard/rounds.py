@@ -9,8 +9,9 @@ import radios
 import sdr_banks
 import sdr_jobs
 import store
+import upright
 from coast import navtex_hz
-from ui import L, hbox, toggle_group, vbox
+from ui import L, toggle_group, vbox
 
 STAY = {"ships": 120, "aprs": 180, "aircraft": 40, "sensors": 90, "marine": 15 * 60}        # s; the forecast ends by itself
 EVERY = {"ships": 15, "aprs": 0, "aircraft": 0, "sensors": 0, "marine": 360}                # min, 0: never
@@ -172,14 +173,15 @@ class RoundsKeys:
     def rounds_choices(self):
         s = self.settings
         self.rounds_note = L("", "sm")
-        self.rounds_rest_box = vbox(hbox(L("Rests on", "body", wrap=False, hexpand=True), toggle_group(RESTS, s.get("rounds_rest", "auto"), self.on_rounds_rest), spacing=14),
+        self.rounds_rest_box = vbox(upright.Columns(L("Rests on", "body", wrap=False, hexpand=True), upright.SideList(toggle_group(RESTS, s.get("rounds_rest", "auto"), self.on_rounds_rest)),
+                                                         spacing=14, phone_only=True, narrow=6),
                                     self.rounds_note, spacing=6)
         box = self.rounds_hops_box = vbox(L("Hops to", "lb"), spacing=6)
         every = {**EVERY, **s.get("rounds_every", {})}
         for j, name in HOPS:
             times = [(0, "Off"), (180, "3 h"), (360, "6 h"), (720, "12 h")] if j == "marine" else [(0, "Off"), (15, "15 min"), (30, "30 min"), (60, "1 h")]
-            box.append(hbox(L(name, "body", wrap=False, hexpand=True),
-                            toggle_group([(str(m), t) for m, t in times], str(every[j]), lambda m, j=j: m and self.on_rounds_every(j, int(m))), spacing=14))
+            box.append(upright.Columns(L(name, "body", wrap=False, hexpand=True),
+                                       toggle_group([(str(m), t) for m, t in times], str(every[j]), lambda m, j=j: m and self.on_rounds_every(j, int(m))), spacing=14, phone_only=True, narrow=6))
         self.rounds_words()
         return vbox(self.rounds_rest_box, box, spacing=6)
 

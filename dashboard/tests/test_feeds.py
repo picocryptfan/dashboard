@@ -204,6 +204,20 @@ def test_old_alerts_disappear():
     assert [x["name"] for x in w.alerts()] == ["on", "z"]
 
 
+def test_saved_weather_belongs_to_its_place():
+    """Driven on without internet: the saved forecast is not the one of the next town, and an old measurement is not "now"."""
+    w = wx.Weather(App())
+    w.data = {"fetched": time.time(), "lat": 43.65, "lon": -79.38, "city": {"now": {"temp": 5}},
+              "alerts": [{"name": "Wind", "text": "", "expires": None, "here": True}, {"name": "Snow", "text": "", "expires": None, "here": False}]}
+    near, ottawa = (43.80, -79.50), (45.42, -75.70)
+    assert w.away(*near) == 0 and w.now(*near) == {"temp": 5} and [x["name"] for x in w.alerts_here(*near)] == ["Wind"]
+    assert 330 < w.away(*ottawa) < 370 and w.now(*ottawa) == {} and w.alerts_here(*ottawa) == []
+    w.data["fetched"] -= 4 * 3600
+    assert w.now(*near) == {} and w.alerts_here(*near), "a warning stays until it ends"
+    w.data = {}
+    assert w.away(*ottawa) == 0 and w.now(*near) == {} and w.alerts_here(*near) == []
+
+
 def test_weather_follows_the_gps():
     """The first update may be for the last known position; a real one 20 km away must not wait 20 minutes."""
     app, at = App(), []

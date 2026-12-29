@@ -20,6 +20,7 @@ each, then closes. It makes up its own GPS position and can't change any saved d
   TD_TOUR_ASK="question"                   ask the assistant
   TD_TOUR_SEARCH="tim|gas!|..."            type this into the search on the map (!: and press Enter)
   TD_TOUR_POS="lat,lon"                    the made-up position (Toronto)
+  TD_TOUR_PACE=1800                        so many thousandths of a second for a picture, 4000 otherwise; for a quick look, not for tests
   TD_STALLS=50                             notes every freeze of the screen over 50 ms in <folder>/stalls.txt
   TD_MEASURE=1                             print how small the window can get, then close
 """
@@ -889,7 +890,7 @@ class Tour:
             return False
         if kind == "connector":
             self.connector(a)
-            GLib.timeout_add(12500 if a.startswith("load") else {"hold": 5300, "first touch": 11000}.get(a, 4000), self.step)
+            GLib.timeout_add(12500 if a.startswith("load") else {"hold": 5300, "first touch": 11000}.get(a, int(os.environ.get("TD_TOUR_PACE", 4000))), self.step)
             return False
         if kind == "hazard":
             self.hazard(a)
@@ -1028,13 +1029,22 @@ class Tour:
     def chart(self, app, name):
         """One panel of the second layout after the other. Nothing here is saved: the test copy can't write."""
         lat, lon = self.pos
+        if self.popup:
+            self.popup.popdown()
+            self.popup = None
         app.go_page("map")
         p = app.cm_panels.get(app.cm_now)
         if p and p.measure(Gtk.Orientation.HORIZONTAL, -1)[0] > p.width:
             print(f"panel {app.cm_now} TOO WIDE: {p.measure(Gtk.Orientation.HORIZONTAL, -1)[0]}")
         if name not in ("measured", "measure move"):
             app.map_again()
-        if name == "search":
+        if name == "more":                      # on a phone only
+            self.popup = app.cm_key_col.get_last_child().get_popover()
+            self.popup.popup()
+        elif name == "whole":                   # a panel pulled up
+            app.ph_up = True
+            app.cm_toggle("tools")
+        elif name == "search":
             app.map.set_center(lat, lon, 13)
             app.cm_toggle("search")
             app.entry.set_text("hotel")

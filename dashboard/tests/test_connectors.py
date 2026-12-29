@@ -189,6 +189,24 @@ def test_a_radio_that_stays_where_it_is():
     r.end()
 
 
+def test_what_the_recording_leaves_out():
+    """A page's own words and the settings can hold a call sign or a code."""
+    with tempfile.TemporaryDirectory() as d:
+        os.environ["TD_RADIO_RECORD"] = d
+        try:
+            say = connectors.Radio.record
+            r = type("R", (), {"found": type("F", (), {"key": "x"})})()
+            for line in ({"type": "hello", "settings": {"code": "SECRET"}}, {"type": "page", "data": {"call": "SECRET"}, "press": 1}, {"type": "page", "press": 2, "down": True},
+                         {"type": "tune", "hz": 7}):
+                say(r, b">", json.dumps(line).encode() + b"\n")
+            say(r, b"<", b"{broken\n")
+        finally:
+            del os.environ["TD_RADIO_RECORD"]
+        with open(d + "/x.txt") as f:
+            got = f.read()
+    assert "SECRET" not in got and "(page, " in got and "(hello, " in got and '"press": 2' in got and '"hz": 7' in got and "{broken" in got, got
+
+
 def test_a_folder_to_keep_and_a_refused_want():
     b = Bench()
     r = b.running()

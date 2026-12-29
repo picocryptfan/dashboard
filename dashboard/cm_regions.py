@@ -15,6 +15,7 @@ from cm_missing import MissingKey
 from cm_radio import sheet
 from page_downloads import gb
 from ui import L, button, clear, hbox, steady, toggle_group, two_taps, vbox
+from upright import across
 
 SCOUT = "io.github.rinigus.OSMScoutServer"
 
@@ -152,7 +153,7 @@ class RegionsPage(MissingKey):
                 mine.set_size_request(96, -1)
                 end = hbox(mine, end, spacing=6) if can else mine
             end.set_valign(Gtk.Align.CENTER)
-            two.attach(hbox(vbox(L(packs.KINDS[kind], "num s", wrap=False), L(line, "sm", wrap=False, ellipsize=3), spacing=0, hexpand=True, valign=Gtk.Align.CENTER), end, spacing=12, cls="setting low"), i % 2, i // 2, 1, 1)
+            two.attach(hbox(vbox(L(packs.KINDS[kind], "num s", wrap=False), L(line, "sm", wrap=False, ellipsize=3), spacing=0, hexpand=True, valign=Gtk.Align.CENTER), end, spacing=12, cls="setting low"), i % across(2, 1), i // across(2, 1), 1, 1)
 
     def rg_key(self, r):
         """A map office that gives its map to everybody, but wants to know who asks: the key one gets there goes in here."""

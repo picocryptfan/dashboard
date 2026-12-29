@@ -18,6 +18,7 @@ from geo import km_apart
 
 API = "https://api.weather.gc.ca/collections"
 CACHE = f"{feeds.CACHE}/weather.json"
+FAR = 40           # km: a forecast is for a town and its surroundings, not for the next one
 ELSEWHERE = f"{feeds.CACHE}/weather-places.json"        # the last places looked at, for offline
 
 
@@ -256,6 +257,19 @@ class Weather(threading.Thread):
             except (KeyError, TypeError, ValueError):
                 return self.age_h(d) < 24       # no usable end time
         return [a for a in d.get("alerts", []) if current(a)]
+
+    def away(self, lat, lon):
+        """How many km from here the place is that the saved weather was fetched for; 0 while it is near enough to be ours. (On the way there was no internet.)"""
+        d = self.data
+        km = km_apart(d["lat"], d["lon"], lat, lon) if d.get("lat") is not None else 0
+        return km if km > FAR else 0
+
+    def now(self, lat, lon):
+        """What was measured, unless that is no longer "now", or was measured somewhere else."""
+        return {} if self.age_h() >= 3 or self.away(lat, lon) else (self.data.get("city") or {}).get("now") or {}
+
+    def alerts_here(self, lat, lon):
+        return [] if self.away(lat, lon) else [a for a in self.alerts() if a.get("here")]
 
     def age_h(self, d=None):
         return (time.time() - (self.data if d is None else d).get("fetched", 0)) / 3600

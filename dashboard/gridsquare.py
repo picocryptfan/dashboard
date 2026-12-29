@@ -628,14 +628,14 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
         self.chip_net.set_icon("wifi" if on else "wifi_off")
         self.chip_net.remove_css_class("good" if not on else "warn")
         self.chip_net.add_css_class("good" if on else "warn")
-        n = (self.weather.data.get("city") or {}).get("now") or {}
-        if n.get("temp") is not None and self.weather.age_h() < 3:      # older than that isn't "now"
+        n = self.weather.now(*self.home())
+        if n.get("temp") is not None:
             wind = f" · {n.get('dir') or ''} {n['wind']}" if n.get("wind") is not None else ""
             self.chip_wx.set_text(f"{n['temp']:.0f}°C{wind}")
             self.chip_wx.set_visible(True)
         else:
             self.chip_wx.set_visible(False)
-        alerts = [a for a in self.weather.alerts() if a.get("here")]
+        alerts = self.weather.alerts_here(*self.home())
         if alerts:
             a = alerts[0]
             face(self.chip_alert, (a["short"] or a["name"] or "Alert").title()

@@ -224,13 +224,11 @@ class Sail(Gtk.Box):
 
     @staticmethod
     def wind(app, boat):
-        n = (app.weather.data.get("city") or {}).get("now") or {}
+        n = app.weather.now(*app.home())
         try:
             k = 1 / 1.852 if boat else 1
             wind, gust = float(n["wind"]) * k, float(n.get("gust") or 0) * k
         except (KeyError, TypeError, ValueError):
-            return None
-        if app.weather.age_h() >= 3:
             return None
         unit = "kn" if boat else "km/h"
         return f"{wind:.0f} {unit}", f"From {n['dir']}" if n.get("dir") else "", f"gusts to {gust:.0f} {unit}" if gust > wind else "no gusts reported"
