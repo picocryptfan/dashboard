@@ -1,0 +1,51 @@
+#!/bin/bash
+# Full bug check. Uses separate test copies of the dashboard on an invisible screen: changes nothing, transmits
+# nothing, makes no sound, and works with the display off.
+# Results: $OUT (pictures, errors.log, report.txt). Takes about 9 minutes; the parts run side by side.
+cd "$(dirname "$0")/.." || exit 1
+OUT=${1:-$HOME/.cache/gridsquare/test-run}
+# what the tests write goes into a folder of its own that is removed at the end: /tmp is in memory
+TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/td-tests.XXXXXX") || exit 1; export TMPDIR; trap 'rm -rf "$TMPDIR"' EXIT
+rm -rf "$OUT"; mkdir -p "$OUT"/{pages,pages2,maps,maps2,trip,track,size,cpanels,cboat,cpages,cradio,cradio2,cradio3,ctablet,ctrack,cdrive}
+part() { local name=$1 e; shift; "$@" >"$OUT/$name.txt" 2>&1; e=$?; [ $e = 0 ] || echo "$name ($e)" >> "$OUT/failed"; echo "$name: exit $e · $(tail -1 "$OUT/$name.txt")"; }
+tour() { TD_LAYOUT="${TD_LAYOUT:-cards}" TD_TOUR="$OUT/$1" TD_TOUR_ONLY="$2" TD_TOUR_NAV="$3" TD_TOUR_TRACK="$4" TD_KEPT="$OUT/$1/kept.json" timeout 260 tests/offscreen.sh python3 gridsquare.py; }
+{
+echo "== code scan and logic"
+part scan python3 -m pyflakes *.py tests/*.py &
+part snug timeout 60 tests/offscreen.sh python3 tests/test_snug.py &
+part player timeout 100 tests/offscreen.sh python3 tests/test_player.py &
+# four at a time: there are four processor threads, and with more the time limits would mean nothing
+export OUT; export -f part
+printf '%s\n' hazards tracks sigid sigmarks auto_light backup backup_names mesh_port radios rounds tips lastheard blackbox marine_route propagation gps motion areas look logic nav_logic anchor \
+    desk connectors hamlib_connector posfrom onelog logcases falling heard sleepguard connect_page ownpage meshcore sources first_touch names names_once update conn_help phonegps coast_radio voice fuel answers dashcam units glide resume chart measure rewind azimuth feeds sdr bigtiles malachite malachite_connector books packs libraries players programs world setup gpsfind | xargs -P 4 -I{} bash -c 'part {} timeout 120 python3 tests/test_{}.py'
+wait
+# these two hold what a finger waits for to tenths of a second: alone, or they would measure the other tests
+for t in; do part "$t" timeout 120 python3 "tests/test_$t.py"; done
+echo "== every page, every map, a trip on the road and one at sea"
+# two test screens at a time: their pictures are drawn by the processor
+# (the ones that start with c show the dashboard as it is; the others the plain look of the safe start, which has to work too)
+(part pages tour pages map,radio,log,weather,sdr; part maps2 tour maps2 topo,online; part track tour track none "" 1
+ TD_LAYOUT=chart TD_TOUR_STATE=map_colours=light TD_TOUR_CHART=1 part cpanels tour cpanels none
+ TD_LAYOUT=chart TD_TOUR_STATE=map_colours=dark part cboat tour cboat none "marine;43.6200,-79.3700;43.5800,-79.5000;20;2") &
+(TD_LAYOUT=cards TD_TOUR="$OUT/size" TD_MEASURE=1 part size timeout 60 tests/offscreen.sh python3 gridsquare.py
+ TD_LAYOUT=chart TD_TOUR="$OUT/size" TD_MEASURE=1 part csize timeout 60 tests/offscreen.sh python3 gridsquare.py
+ TD_TOUR_AZIMUTH="world,Tokyo|800,,Lond" part pages2 tour pages2 freqs,docs,ask,downloads,system; part maps tour maps street,marine; part trip tour trip none "marine;43.6200,-79.3700;43.5800,-79.5000;20;2"
+ TD_LAYOUT=chart TD_TOUR_STATE=map_colours=dark TD_TOUR_RADIO=filters,sound,edit,digits part cradio tour cradio receiver
+ TD_LAYOUT=chart TD_TOUR_STATE=map_colours=dark TD_TOUR_RADIO=receivers,settings,typed part cradio2 tour cradio2 none
+ TD_LAYOUT=chart TD_TOUR_STATE=map_colours=dark TD_TOUR_RADIO=rewind,rewound,mark part cradio3 tour cradio3 none
+ TD_LAYOUT=chart TD_TOUR_STATE=map_colours=light part cdrive tour cdrive none "street;43.6532,-79.3832;43.6550,-79.3820;3;2") &
+wait
+TD_LAYOUT=chart TD_TOUR_STATE=map_colours=dark TD_TOUR_HAM=1 TD_TOUR_WARNED=1 TD_TOUR_AZIMUTH="world,Tokyo|800,,Lond" part cpages tour cpages weather,amateur &
+(TD_LAYOUT=chart TD_TOUR_STATE=map_colours=light part ctrack tour ctrack none "" 1
+ TD_LAYOUT=chart TD_TOUR_STATE=map_colours=light TD_TOUR_PARTS=1 part ctablet tour ctablet library,tablet) &
+wait
+echo "pictures: $(find "$OUT" -name "*.png" | wc -l) · missing: $(cat "$OUT"/*.txt | grep -c "^no picture for") · errors: $(cat "$OUT"/*/errors.log 2>/dev/null | grep -c '^---')"
+echo "== map: gaps at the edges while it moves, then the stress test"
+part finger env TD_LAYOUT=chart timeout 90 tests/offscreen.sh python3 tests/test_finger.py
+part sigcard timeout 90 tests/offscreen.sh python3 tests/test_sigcard.py
+part motion timeout 60 tests/offscreen.sh python3 tests/motion_map.py street; cat "$OUT/motion.txt"
+part stress timeout 600 python3 tests/soak_map.py "${SOAK:-60}"
+grep "WIDE\|window" "$OUT/size.txt" "$OUT/csize.txt"; grep -h "WIDE" "$OUT"/c*.txt
+echo "errors during real use: $(grep -c '^---' "$HOME/.cache/gridsquare/errors.log" 2>/dev/null || true)"
+if [ -s "$OUT/failed" ]; then echo "FAILED OR OUT OF TIME: $(tr "\n" " " < "$OUT/failed")"; else echo "every part passed"; fi
+} | tee "$OUT/report.txt"

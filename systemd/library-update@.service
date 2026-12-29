@@ -1,0 +1,9 @@
+[Unit]
+Description=Bring an offline library of the dashboard up to date (%i)
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/gridsquare/libraries.py %i
+Nice=10
+# only what the screen leaves over
+CPUWeight=idle
+IOSchedulingClass=idle

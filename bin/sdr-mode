@@ -1,0 +1,117 @@
+#!/bin/bash
+# sdr-mode JOB [DEVICE] [FREQ_HZ]
+#   JOB:    off | aircraft | ships | aprs | sensors | acars | vdl2 | rds | sonde | digital | status
+#   DEVICE: auto | rtlsdr | hackrf | malachite   (auto = HackRF if it's in SDR mode, else RTL-SDR, else Malachite)
+#   rds / sonde / digital: FREQ_HZ
+#   SDR_AUDIO env: speaker (default) | apps (the "SDR Audio" virtual card) | both
+# One SDR does one job at a time. Jobs run as the user unit "sdr-job".
+# Receive only. The dashboard does listening, scanning (sdr_jobs.py) and transmitting (sdrtx.py) itself.
+JOB=${1:-status}; DEV=${2:-auto}; FREQ=$3
+RUN=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+STATE=$RUN/sdr-mode
+
+# our own build: the packaged one crashes at every start, because its SDRplay part looks for a service that isn't there
+AISC=$HOME/.local/bin/ais-catcher-sdr; [ -x "$AISC" ] || AISC=AIS-catcher
+
+has() { lsusb 2>/dev/null | grep -q -i "$1"; }
+if [ "$DEV" = auto ]; then
+  if has 1d50:6089; then DEV=hackrf; elif has '0bda:283[28]'; then DEV=rtlsdr
+  elif grep -qsiE 'mala(hit|chit)' /sys/bus/usb/devices/*/product /sys/bus/usb/devices/*/interface; then DEV=malachite; else DEV=none; fi
+fi
+SOAPY=$([ "$DEV" = hackrf ] && echo "driver=hackrf" || echo "driver=rtlsdr")
+
+stop_all() {
+  systemctl --user stop sdr-job.service rtl-ais.service 2>/dev/null
+  systemctl --user reset-failed sdr-job.service 2>/dev/null
+  sudo -n systemctl stop readsb.service 2>/dev/null
+}
+
+aisc_dev() {  # pick the AIS-catcher device index for the chosen type
+  idx=$($AISC -l 2>/dev/null | grep -i -m1 "$([ "$DEV" = hackrf ] && echo hackrf || echo rtl)" | grep -o -m1 '^ *[0-9]\+' | tr -d ' ')
+  echo "-d:${idx:-0}"
+}
+
+FWD="python3 -I $HOME/.local/share/gridsquare/udpfwd.py"
+audio_out() {  # $1 = sample rate of the S16 mono stream on stdin
+  local spk="aplay -q -t raw -f S16_LE -c 1 -r $1"
+  local app="pw-cat --playback --raw --target sdr_audio --rate $1 --channels 1 --format s16 -"
+  case "${SDR_AUDIO:-speaker}" in
+    apps) echo "$app" ;;
+    both) echo "tee >($app) | $spk" ;;
+    *) echo "$spk" ;;
+  esac
+}
+
+run_job() {
+  systemd-run --user --unit=sdr-job --collect --quiet -p Restart=on-failure -p RestartSec=10 \
+    /bin/bash -c "$1"
+}
+
+if [ "$DEV" = none ] && [ "$JOB" != off ] && [ "$JOB" != status ]; then
+  echo "no SDR plugged in (or the PortaPack isn't in HackRF mode)"; exit 2
+fi
+
+MAL="python3 -I $HOME/.local/share/gridsquare/malachite.py"
+if [ "$DEV" = malachite ]; then
+  case "$JOB" in
+    aircraft|sensors|acars|vdl2|rds) echo "the Malachite can't do this: it takes an RTL-SDR or the HackRF"; exit 2 ;;
+  esac
+fi
+
+case "$JOB" in
+  off) stop_all; echo off > "$STATE" ;;
+  aircraft)
+    stop_all; mkdir -p "$RUN/readsb"
+    if [ "$DEV" = hackrf ]; then DT="--device-type hackrf"; else DT="--device-type rtlsdr --gain auto"; fi
+    run_job "exec $HOME/.local/bin/readsb-sdr $DT --freq 1090000000 --write-json $RUN/readsb --write-json-every 1 --quiet --net --net-sbs-port 30003 --net-bo-port 30005"
+    echo "aircraft $DEV" > "$STATE" ;;
+  ships)
+    stop_all
+    if [ "$DEV" = malachite ]; then      # both ship channels fit into its raw signal
+      run_job "$MAL iq 162000000 2>/dev/null | $AISC -s 192000 -r CS16 . -q -u 127.0.0.1 10110 -u 127.0.0.1 10111"
+    else run_job "exec $AISC $(aisc_dev) -q -u 127.0.0.1 10110 -u 127.0.0.1 10111"; fi
+    echo "ships $DEV" > "$STATE" ;;
+  aprs)
+    stop_all
+    if [ "$DEV" = malachite ]; then RX="$MAL sound 144390000 fm --rate 24000"; else RX="rx_fm -d $SOAPY -f 144390000 -M fm -s 24000 -"; fi
+    run_job "$RX 2>/dev/null | direwolf -q hd -t 0 -c $HOME/.config/direwolf/sdr-rx.conf -r 24000 -"
+    echo "aprs $DEV" > "$STATE" ;;
+  sensors)
+    stop_all
+    if [ "$DEV" = hackrf ]; then D="-d driver=hackrf -s 2000000"; else D="-d 0"; fi
+    run_job "exec rtl_433 $D -f 433.92M -f 315M -H 45 -M time:unix -F syslog:127.0.0.1:1433"
+    echo "sensors $DEV" > "$STATE" ;;
+  rds)  # broadcast FM with station name / radiotext
+    stop_all
+    run_job "rx_fm -d $SOAPY -f $FREQ -M fm -s 171000 -A fast -l 0 - 2>/dev/null | redsea -r 171000 -e 2> >($FWD rds $((FREQ / 1000))e-3) | sox -q -t raw -r 171000 -e signed -b 16 -c 1 - -t raw -r 48000 -e signed -b 16 -c 1 - lowpass 15000 treble -8 2.1k | $(audio_out 48000)"
+    echo "rds $DEV $FREQ" > "$STATE" ;;
+  acars)
+    stop_all
+    if [ "$DEV" = hackrf ]; then IN="--soapysdr driver=hackrf"; else IN="--rtlsdr 0"; fi
+    run_job "exec acarsdec -e --output json:udp:host=127.0.0.1,port=1434 $IN 130.025 130.450 131.125 131.550"
+    echo "acars $DEV" > "$STATE" ;;
+  vdl2)
+    stop_all
+    if [ "$DEV" = hackrf ]; then IN="--soapysdr driver=hackrf"; else IN="--rtlsdr 0"; fi
+    run_job "exec dumpvdl2 --output decoded:json:udp:address=127.0.0.1,port=1434 $IN 136650000 136725000 136775000 136800000 136975000"
+    echo "vdl2 $DEV" > "$STATE" ;;
+  sonde)  # Vaisala RS41 weather balloons (400-406 MHz)
+    stop_all
+    if [ "$DEV" = malachite ]; then RX="$MAL demod $FREQ fm --rate 48000 | sox -q -t raw -r 48000 -e signed -b 16 -c 1 - -t wav -"
+    else RX="rx_fm -d $SOAPY -f $FREQ -M fm -s 48000 -E wav -"; fi
+    run_job "$RX 2>/dev/null | $HOME/.local/bin/rs41mod --ecc2 --crc --ptu --json - 2>/dev/null | grep --line-buffered '^{' | $FWD sonde $((FREQ / 1000))e-3"
+    echo "sonde $DEV $FREQ" > "$STATE" ;;
+  digital)  # DMR / P25 / NXDN / dPMR / D-STAR / YSF voice (unencrypted only)
+    stop_all
+    if [ "$DEV" = malachite ]; then RX="$MAL demod $FREQ fm --rate 48000"; else RX="rx_fm -d $SOAPY -f $FREQ -M fm -s 48000 -"; fi
+    run_job "$RX 2>/dev/null | pw-cat --playback --raw --target sdr_audio --rate 48000 --channels 1 --format s16 - & sleep 1; dsd-fme -i pulse:sdr_audio.monitor -o pulse 2>&1 | grep --line-buffered -E 'TGT|SRC|Sync|NAC|RAN|CC:|ID:' | $FWD digital $((FREQ / 1000))e-3; wait"
+    echo "digital $DEV $FREQ" > "$STATE" ;;
+  status) ;;
+  *) echo "usage: sdr-mode off|aircraft|ships|aprs|sensors|acars|vdl2|rds|sonde|digital|status [auto|rtlsdr|hackrf|malachite] [freq]"; exit 1 ;;
+esac
+
+if systemctl --user is-active -q sdr-job.service || [ "$JOB" = off ]; then
+  cat "$STATE" 2>/dev/null || echo off
+elif systemctl is-active -q readsb.service; then echo "aircraft rtlsdr"
+elif systemctl --user is-active -q rtl-ais.service; then echo "ships rtlsdr"
+else echo off; fi

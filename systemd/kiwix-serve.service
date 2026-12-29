@@ -1,0 +1,9 @@
+[Unit]
+Description=Kiwix offline docs server (localhost only)
+[Service]
+ExecStartPre=/bin/sh -c 'cd %h/Kiwix && [ -f library.xml ] || for z in *.zim; do kiwix-manage library.xml add "$z"; done'
+ExecStart=/usr/bin/kiwix-serve --address=127.0.0.1 --port=8090 --monitorLibrary --library %h/Kiwix/library.xml
+Restart=on-failure
+RestartSec=10
+[Install]
+WantedBy=default.target

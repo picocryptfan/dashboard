@@ -1,0 +1,9 @@
+[Unit]
+Description=Look every ten minutes for new reports for the map
+
+[Timer]
+OnStartupSec=1min
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target

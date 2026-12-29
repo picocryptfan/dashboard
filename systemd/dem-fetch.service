@@ -1,0 +1,15 @@
+[Unit]
+Description=Elevation of the chosen regions
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/gridsquare/dem_fetch.py
+Restart=on-failure
+RestartSec=120
+Nice=10
+# only what the screen leaves over
+CPUWeight=idle
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target

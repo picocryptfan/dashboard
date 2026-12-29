@@ -1,0 +1,11 @@
+[Unit]
+Description=Reports for the map: closed roads, fires, warnings to ships
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/share/gridsquare/reports.py
+Nice=15
+# only what the screen leaves over
+CPUWeight=idle
+IOSchedulingClass=idle

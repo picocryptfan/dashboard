@@ -1,0 +1,13 @@
+[Unit]
+Description=Screen brightness that follows the light and learns from you
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/gridsquare/auto_light.py
+Restart=on-failure
+RestartSec=10
+Nice=5
+
+[Install]
+WantedBy=graphical-session.target

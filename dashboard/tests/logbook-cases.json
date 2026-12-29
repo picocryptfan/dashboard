@@ -1,0 +1,628 @@
+{
+ "format": 2,
+ "about": [
+  "Cases for a logbook that lives on several computers. Dashboard and OpenPMR's companion app both run them. All call signs are made up. The rules: logbook.md in the radio-connector folder.",
+  "copies: the entries each copy holds before they meet, as ADIF fields. APP_OPENPMR_GONE Y is one that was deleted. Without APP_OPENPMR_CHANGED it was changed when it began.",
+  "Then every copy meets every other one, in any order and as often as it takes until nothing changes. A runner tries several orders.",
+  "expect: the contacts every copy shows afterwards, exactly these. Only the fields named here are compared, but not the revision; \"\" means the field is empty or missing.",
+  "asks: true: the copy that would lose so many has to ask a person first, and changes nothing. expect is what holds after a yes.",
+  "put_back: afterwards a person puts the only deleted contact back on this copy (the first is 1), and the copies meet again.",
+  "sums: an entry and its SHA-256: every field but APP_OPENPMR_UUID and APP_OPENPMR_REV that isn't empty, sorted by the bytes of the name, each as NAME=value and a line feed, UTF-8.",
+  "month: the SHA-256 over the lines id:rev:sum of all the entries of sums whose id is made different by its place (…000, …001 and so on), sorted, with line feeds between them.",
+  "forms: what a person or a program logs (ts: seconds since 1970, freq in Hz), and the one form in which a new entry is written.",
+  "modes: what is written as MODE for each SUBMODE."
+ ],
+ "cases": [
+  {
+   "name": "once on every copy",
+   "why": "Each copy has one the other doesn't know.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "VE3BBB", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"},
+    {"CALL": "VE3BBB", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+   ]
+  },
+  {
+   "name": "a correction goes everywhere",
+   "why": "The version changed later wins, whatever the order.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "RST_SENT": "-10"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "RST_SENT": "-01", "APP_OPENPMR_CHANGED": "1783166900"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "RST_SENT": "-01"}
+   ]
+  },
+  {
+   "name": "a gap is filled",
+   "why": "The same id, revision and time of change: field by field, the one that isn't empty.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "NAME": "Ann"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "GRIDSQUARE": "FN03"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "NAME": "Ann", "GRIDSQUARE": "FN03"}
+   ]
+  },
+  {
+   "name": "a correction may empty a field",
+   "why": "What a person took out doesn't come back from an older version.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "COMMENT": "wrong"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "COMMENT": ""}
+   ]
+  },
+  {
+   "name": "deleted stays deleted",
+   "why": "An old copy, such as a USB stick from last month, must not bring it back.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": [],
+   "put_back": {
+    "copy": 2,
+    "expect": [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+    ]
+   }
+  },
+  {
+   "name": "the last word counts",
+   "why": "Corrected here at 12:06 and deleted there at 12:08, both revision 2: it stays deleted. Whoever deleted it never saw the correction, so the copy that had it keeps it, and it is what comes back there.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "NAME": "Ann", "APP_OPENPMR_CHANGED": "1783166800"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"}
+    ]
+   ],
+   "expect": [],
+   "put_back": {
+    "copy": 1,
+    "expect": [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "NAME": "Ann"}
+    ]
+   }
+  },
+  {
+   "name": "corrected after a deletion",
+   "why": "Deleted there as revision 3, corrected here later as revision 2: it lives, with the correction.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "NAME": "Ann", "APP_OPENPMR_CHANGED": "1783167300"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "3", "NAME": "Bo", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "NAME": "Ann"}
+   ]
+  },
+  {
+   "name": "three that could go in a circle",
+   "why": "By revision alone one beats the other in a circle, and the copies would never come to rest.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "NAME": "Ann", "APP_OPENPMR_CHANGED": "1783167300"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "3", "NAME": "Bo", "APP_OPENPMR_CHANGED": "1783166500"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "4", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "NAME": "Ann"}
+   ]
+  },
+  {
+   "name": "put back after two deletions",
+   "why": "The latest deletion is what has to be outlived.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166700", "APP_OPENPMR_GONE": "Y"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "3", "APP_OPENPMR_CHANGED": "1783167100", "APP_OPENPMR_GONE": "Y"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "3", "NAME": "Ann", "APP_OPENPMR_CHANGED": "1783166900"}
+    ]
+   ],
+   "expect": []
+  },
+  {
+   "name": "logged by two programs",
+   "why": "Same station, band and mode, begun within 120 seconds: one contact. It keeps both ids, the smaller one is its id, and the earlier time.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120030", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "NAME": "Ann"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1", "RST_RCVD": "-05"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "NAME": "Ann", "RST_RCVD": "-05", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b"}
+   ]
+  },
+  {
+   "name": "again after two minutes",
+   "why": "120 seconds or more apart: two contacts.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120200", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"},
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120200", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+   ]
+  },
+  {
+   "name": "over the end of a month",
+   "why": "Two programs, one begun in July and one in August by the clock: one contact.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260731", "TIME_ON": "235930", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260801", "TIME_ON": "000030", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260731", "TIME_ON": "235930", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b"}
+   ]
+  },
+  {
+   "name": "corrected into another month",
+   "why": "An id is looked up in the whole log, not only in the month that is compared, or the old version would come back in December.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20261231", "TIME_ON": "235900", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20270101", "TIME_ON": "000500", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1798762000"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20270101", "TIME_ON": "000500", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+   ]
+  },
+  {
+   "name": "a chain",
+   "why": "Each begun less than 120 seconds after the one before, the first and the last 200 apart: one contact, whoever meets whom first.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "NAME": "Ann"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120140", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1", "RST_RCVD": "-05"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120320", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000c", "APP_OPENPMR_REV": "1", "GRIDSQUARE": "FN03"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "NAME": "Ann", "RST_RCVD": "-05", "GRIDSQUARE": "FN03", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b 00000000-0000-4000-8000-00000000000c"}
+   ]
+  },
+  {
+   "name": "no chain without the middle",
+   "why": "The same without the one in between: two contacts.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120320", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000c", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"},
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120320", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000c", "APP_OPENPMR_REV": "1"}
+   ]
+  },
+  {
+   "name": "another band or mode",
+   "why": "Two contacts, however close in time.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "CW", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000c", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "40m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"},
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "40m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"},
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "CW", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000c", "APP_OPENPMR_REV": "1"}
+   ]
+  },
+  {
+   "name": "USB is SSB",
+   "why": "One program writes the sideband, the other SSB: one contact.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "SSB", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "SSB", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1", "SUBMODE": "USB"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b"}
+   ]
+  },
+  {
+   "name": "FT4 is not JS8",
+   "why": "Both are MODE MFSK; the SUBMODE counts.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "MFSK", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "SUBMODE": "FT4"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "MFSK", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1", "SUBMODE": "JS8"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "MFSK", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "SUBMODE": "FT4"},
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "MFSK", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1", "SUBMODE": "JS8"}
+   ]
+  },
+  {
+   "name": "FT4 without a submode",
+   "why": "Some programs write MODE FT4: the same contact.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT4", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "NAME": "Ann"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "MFSK", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1", "SUBMODE": "FT4", "GRIDSQUARE": "FN03"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "NAME": "Ann", "GRIDSQUARE": "FN03", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b"}
+   ]
+  },
+  {
+   "name": "one of two was deleted",
+   "why": "The contact was logged twice and one of them deleted: all of it stays deleted, or every old copy would bring it back.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120010", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": []
+  },
+  {
+   "name": "a deletion keeps the fields",
+   "why": "A third record of the same contact comes late: it belongs to the chain by the start of the deleted one, and stays hidden.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "NAME": "Ann", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"}
+    ],
+    [],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120119", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": [],
+   "put_back": {
+    "copy": 2,
+    "expect": [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "NAME": "Ann", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b"}
+    ]
+   }
+  },
+  {
+   "name": "a corrected time counts",
+   "why": "A person set 12:01:30. The other program's earlier start doesn't overrule it.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120130", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120050", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120130", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b"}
+   ]
+  },
+  {
+   "name": "a name is never forgotten",
+   "why": "The band was corrected on a copy that didn't know the other entry. Another copy did, in an older version: the names of all versions count.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "40m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120010", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "40m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b"}
+   ]
+  },
+  {
+   "name": "deleted in the middle of a chain",
+   "why": "The three are one contact, and it was deleted.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120320", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000c", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120140", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"}
+    ]
+   ],
+   "expect": []
+  },
+  {
+   "name": "corrected, and logged by another program",
+   "why": "A corrected one goes first; the other only fills its gaps, also when it was logged later.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "2", "RST_SENT": "-05", "APP_OPENPMR_CHANGED": "1783166440"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120050", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "RST_SENT": "-10", "GRIDSQUARE": "FN03", "APP_OPENPMR_CHANGED": "1783166490"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "RST_SENT": "-05", "GRIDSQUARE": "FN03", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b"}
+   ]
+  },
+  {
+   "name": "emptied by a person who had seen both",
+   "why": "The correction names the other entry, which isn't newer: the comment doesn't come back from it.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_CHANGED": "1783166900"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120010", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1", "COMMENT": "wrong"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "COMMENT": "", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b"}
+   ]
+  },
+  {
+   "name": "another band after a correction",
+   "why": "The band was wrong. The other entry still has the wrong one, and belongs to it by its name.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "40m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_CHANGED": "1783166900"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120010", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "40m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b"}
+   ]
+  },
+  {
+   "name": "a corrected time swallows nothing",
+   "why": "Moved from 12:00 to 11:00. The contact of 11:30 is another one.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "110000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "113000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "110000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"},
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "113000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+   ]
+  },
+  {
+   "name": "logged anew after a deletion",
+   "why": "What was logged after the deletion lives, and takes nothing over from before.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "NAME": "Wrong", "APP_OPENPMR_CHANGED": "1783166430", "APP_OPENPMR_GONE": "Y"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120100", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1", "APP_OPENPMR_CHANGED": "1783166460"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120100", "BAND": "20m", "MODE": "FT8", "NAME": "", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b"}
+   ]
+  },
+  {
+   "name": "an unknown field travels along",
+   "why": "A field one program doesn't know is carried, not dropped.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "TX_PWR": "5", "ANT_AZ": "230"}
+    ],
+    []
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "TX_PWR": "5", "ANT_AZ": "230"}
+   ]
+  },
+  {
+   "name": "known under two ids",
+   "why": "Two of the copies know the contact under different ids, the third knows both.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120020", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000c", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000c"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000c"}
+   ]
+  },
+  {
+   "name": "damaged on the way",
+   "why": "Without a station, without a date, or with an id that is none: left out, and the rest is taken.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000b", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AAA", "QSO_DATE": "soon", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000c", "APP_OPENPMR_REV": "1"}
+    ]
+   ],
+   "expect": [
+    {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1"}
+   ]
+  },
+  {
+   "name": "many deletions wait for a person",
+   "why": "More than 20 deletions at once from another copy: nothing changes until a person says yes.",
+   "copies": [
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000100", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3ABB", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000101", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3ACC", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000102", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3ADD", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000103", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AEE", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000104", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AFF", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000105", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AGG", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000106", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AHH", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000107", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AII", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000108", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AJJ", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000109", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AKK", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000110", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3ALL", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000111", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AMM", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000112", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3ANN", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000113", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AOO", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000114", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3APP", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000115", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AQQ", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000116", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3ARR", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000117", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3ASS", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000118", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3ATT", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000119", "APP_OPENPMR_REV": "1"},
+     {"CALL": "VE3AUU", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000120", "APP_OPENPMR_REV": "1"}
+    ],
+    [
+     {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000100", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3ABB", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000101", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3ACC", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000102", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3ADD", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000103", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3AEE", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000104", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3AFF", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000105", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3AGG", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000106", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3AHH", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000107", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3AII", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000108", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3AJJ", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000109", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3AKK", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000110", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3ALL", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000111", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3AMM", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000112", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3ANN", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000113", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3AOO", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000114", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3APP", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000115", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3AQQ", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000116", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3ARR", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000117", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3ASS", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000118", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3ATT", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000119", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+     {"CALL": "VE3AUU", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20m", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-000000000120", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"}
+    ]
+   ],
+   "asks": true,
+   "expect": []
+  }
+ ],
+ "sums": [
+  {
+   "entry": {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20M", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "APP_OPENPMR_CHANGED": "1783166400"},
+   "sha256": "fab2ca5c00f095889ffcefb22f6f5da01f5c0beebe9044c30f4ade4bbb2b3d1b"
+  },
+  {
+   "entry": {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20M", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "APP_OPENPMR_CHANGED": "1783166400", "FREQ": "14.074", "NAME": "Zoë", "COMMENT": "a = b", "ANT_AZ": "230"},
+   "sha256": "502270d84590b7c8aed1b32964295bbb744219ad3e62a3d8515f6c362e68abf7"
+  },
+  {
+   "entry": {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20M", "MODE": "MFSK", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "APP_OPENPMR_CHANGED": "1783166400", "COMMENT": "two\r\nlines", "SUBMODE": "FT4"},
+   "sha256": "feeb95f7a6447db8fae09100c28ea2902ccc4861195232607358fbef2ab6a523"
+  },
+  {
+   "entry": {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20M", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "7", "APP_OPENPMR_CHANGED": "1783166400"},
+   "sha256": "fab2ca5c00f095889ffcefb22f6f5da01f5c0beebe9044c30f4ade4bbb2b3d1b"
+  },
+  {
+   "entry": {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20M", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "1", "APP_OPENPMR_CHANGED": "1783166400", "APP_OPENPMR_AKA": "00000000-0000-4000-8000-00000000000b 00000000-0000-4000-8000-00000000000c"},
+   "sha256": "67dcca3113c87384cfb85950f4f84a39c1d436d2802273756859978d5f9223e8"
+  },
+  {
+   "entry": {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "20M", "MODE": "FT8", "APP_OPENPMR_UUID": "00000000-0000-4000-8000-00000000000a", "APP_OPENPMR_REV": "2", "APP_OPENPMR_CHANGED": "1783166900", "APP_OPENPMR_GONE": "Y"},
+   "sha256": "b4c894fe41d052ddc1d4c82fe8fe1540c3a81ade4eff8d87f48b1ce68b9d0025"
+  }
+ ],
+ "month": "e05a52b4bad6e2b4a582a1a694bdfcddb302cf5b1f758ae868b39a039f6a886b",
+ "forms": [
+  {
+   "logged": {"call": "ve3aaa", "ts": 1783166459.9, "band": "20m", "freq": 14074000, "mode": "ft4", "gridsquare": "fn03hp", "name": " Zoë ", "comment": "two\nlines"},
+   "written": {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120059", "BAND": "20M", "FREQ": "14.074", "MODE": "MFSK", "SUBMODE": "FT4", "GRIDSQUARE": "FN03HP", "NAME": "Zoë", "COMMENT": "two\r\nlines"}
+  },
+  {
+   "logged": {"call": "VE3AAA", "ts": 1783166400, "band": "2m", "freq": 146000000, "mode": "USB", "rst_sent": "59"},
+   "written": {"CALL": "VE3AAA", "QSO_DATE": "20260704", "TIME_ON": "120000", "BAND": "2M", "FREQ": "146", "MODE": "SSB", "SUBMODE": "USB", "RST_SENT": "59"}
+  }
+ ],
+ "modes": {"USB": "SSB", "LSB": "SSB", "PSK31": "PSK", "PSK63": "PSK", "PSK125": "PSK", "QPSK31": "PSK", "FT4": "MFSK", "JS8": "MFSK", "FST4": "MFSK", "Q65": "MFSK", "FREEDV": "DIGITALVOICE", "C4FM": "DIGITALVOICE", "DMR": "DIGITALVOICE", "DSTAR": "DIGITALVOICE"}
+}

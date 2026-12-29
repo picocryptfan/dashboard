@@ -1,0 +1,15 @@
+[Unit]
+Description=Topographic sheets of the chosen provinces of Canada
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -I %h/.local/share/gridsquare/topo_sheets.py
+Restart=on-failure
+RestartSec=120
+Nice=15
+# only what the screen leaves over
+CPUWeight=idle
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target

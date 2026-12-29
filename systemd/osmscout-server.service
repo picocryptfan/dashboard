@@ -1,0 +1,17 @@
+[Unit]
+Description=OSM Scout Server (offline search, routing, map tiles) - starts on demand
+After=graphical-session.target
+
+[Service]
+# flatpak runs the server outside this service, so it has to be ended by name, or the next one finds its port taken
+ExecStartPre=-/usr/bin/flatpak kill io.github.rinigus.OSMScoutServer
+ExecStopPost=-/usr/bin/flatpak kill io.github.rinigus.OSMScoutServer
+ExecStart=/usr/bin/flatpak run --command=osmscout-server io.github.rinigus.OSMScoutServer --listen --quiet
+Environment=QT_QPA_PLATFORM=offscreen
+Restart=on-failure
+RestartSec=10
+RestartSteps=6
+RestartMaxDelaySec=600
+
+[Install]
+WantedBy=default.target

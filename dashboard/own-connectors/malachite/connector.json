@@ -1,0 +1,3 @@
+{"name": "Malachite", "about": "The Malachite (Malahit) DSP receivers on a USB cable. They only receive.", "speaks": [1], "run": ["python3", "-I", "connector.py"],
+ "settings": [{"id": "mirrored", "name": "Spectrum is mirrored", "kind": "switch", "default": false}],
+ "internet": [], "licence": "GPL-3.0-or-later"}

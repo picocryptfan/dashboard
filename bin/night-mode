@@ -1,0 +1,3 @@
+#!/bin/sh
+# One-tap night driving mode: very dim and warm screen. Tap again and it is as before.
+exec python3 "$HOME/.local/share/gridsquare/desk.py" dim

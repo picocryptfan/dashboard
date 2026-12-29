@@ -1,0 +1,5 @@
+{"name": "Made-up radio", "about": "A radio that exists only on the screen, for tests.", "speaks": [1], "run": ["python3", "-I", "connector.py"],
+ "settings": [{"id": "kind", "name": "What it is", "kind": "choice", "choices": ["Everything", "Plain", "Receiver", "None"], "default": "Everything"},
+              {"id": "address", "name": "Address", "kind": "text", "default": "127.0.0.1:4532"},
+              {"id": "slow", "name": "Slow cable", "kind": "switch", "default": false}],
+ "page": {"name": "Made-up page", "file": "page/index.html"}, "internet": [], "licence": "GPL-3.0-or-later"}

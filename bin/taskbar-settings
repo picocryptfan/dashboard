@@ -1,0 +1,11 @@
+#!/bin/sh
+# Touch-friendly way into taskbar settings (no right-click needed).
+#   taskbar-settings tasks  -> task manager (pinned apps) settings
+#   taskbar-settings edit   -> panel edit mode (move, resize, add widgets, panel settings)
+case "$1" in
+  edit) qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+          'var p=panels(); if (p.length) { p[0].showConfigurationInterface ? p[0].showConfigurationInterface() : 0 }' >/dev/null 2>&1
+        qdbus6 org.kde.plasmashell /PlasmaShell org.freedesktop.DBus.Properties.Set org.kde.PlasmaShell editMode true ;;
+  *)    qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript \
+          'var p=panels(); for (var i in p) { var w=p[i].widgets("org.kde.plasma.icontasks").concat(p[i].widgets("org.kde.plasma.taskmanager")); if (w.length) { w[0].showConfigurationInterface(); break; } }' ;;
+esac

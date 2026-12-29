@@ -1,0 +1,374 @@
+/* The second layout, "Chart and margin" (cm_shell.py). GTK 4.16 or later (CSS variables). One sheet for day and night:
+   the window carries .day or .night; the frame (.frame) turns the same names over to its own dark set. */
+
+/* ---- colours ------------------------------------------------------------------------------------------- */
+window.day {
+  --frame:#12262D; --sheet:#F4F6F6; --field:#FFFFFF; --tray:#D9DEE0; --wash:#E6EAEB;
+  --ink:#0E1518; --ink2:#3C484E; --off:#6C777D; --rule:#B4BDC1; --edge:#7A868C;
+  --fill:#0E1518; --on-fill:#FFFFFF;
+  --course:#B0006A; --course-fill:#B0006A; --on-course:#FFFFFF;
+  --alarm:#C1001F; --alarm-ink:#C1001F; --caution:#FFB400; --caution-ink:#7A4B00; --info:#0A5A9C; --live:#00693A; }
+window.night {
+  --frame:#0A1417; --sheet:#141C1F; --field:#1E292D; --tray:#0F1A1D; --wash:#1A2428;
+  --ink:#D3DADB; --ink2:#93A1A6; --off:#74838A; --rule:#2D3A3F; --edge:#64757C;
+  --fill:#A3B0B4; --on-fill:#0C1214;
+  --course:#FF5FAE; --course-fill:#8A1260; --on-course:#FFEAF4;
+  --alarm:#CC1B2B; --alarm-ink:#FF7A7F; --caution:#F0AA1E; --caution-ink:#F0AA1E; --info:#6DB2E8; --live:#4CC38A; }
+window.day .frame   { --ink:#EEF3F4; --ink2:#A9B8BD; --off:#75868C; --rule:#2B434B; --edge:#12262D; --fill:#F4F6F6; --on-fill:#0E1518; --course:#FF6DB4; }
+window.night .frame { --ink:#C6CFD1; --ink2:#8B999E; --off:#5E6B70; --rule:#22333A; --edge:#22333A; --fill:#93A1A5; --on-fill:#0A1417; }
+
+/* ---- ground: nothing rounded, nothing shaded ------------------------------------------------------------- */
+window.cm { background:var(--sheet); color:var(--ink); font-family:"Barlow"; font-size:17px; font-weight:500; font-feature-settings:"tnum"; }
+.cm button, .cm entry { background-image:none; box-shadow:none; text-shadow:none; border:none; outline:none; border-radius:0; padding:0; margin:0;
+  min-width:0; min-height:0; transition:none; -gtk-icon-shadow:none; }
+.frame { background:var(--frame); color:var(--ink); }
+
+/* ---- type ------------------------------------------------------------------------------------------------ */
+.lb   { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:14px; line-height:18px; color:var(--ink2); }
+.sm   { font-family:"Barlow Semi Condensed"; font-weight:500; font-size:15px; line-height:18px; color:var(--ink2); }
+.unit { font-family:"Barlow Semi Condensed"; font-weight:500; font-size:15px; color:var(--ink2); }
+.num  { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:20px; line-height:22px; }
+.num.s  { font-size:17px; line-height:20px; }
+.num.l  { font-size:26px; line-height:28px; }
+.num.xl { font-size:36px; line-height:38px; }
+.big  { font-family:"Barlow Condensed"; font-weight:600; font-size:68px; line-height:62px; }
+.big.xl { font-size:98px; line-height:86px; letter-spacing:-1px; }
+.name { font-weight:600; font-size:27px; line-height:32px; }
+.head { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:21px; }
+.live { color:var(--live); } .alarm-ink { color:var(--alarm-ink); } .caution-ink { color:var(--caution-ink); }
+
+/* ---- the frame: strip on top, sections below, map keys at the right ---------------------------------------- */
+.strip { min-height:61px; border-bottom:1px solid var(--rule); }
+.strip .cell { border-right:1px solid var(--rule); padding:0 12px; }
+.strip .cell:last-child { border-right:none; }
+.strip .cell.weak { background:var(--caution); color:#0E1518; }
+.strip .cell.lost { background:var(--alarm); color:#FFFFFF; }
+.sections { min-height:59px; }
+.sections button { background:var(--frame); color:var(--ink); font-family:"Barlow Semi Condensed"; font-weight:600; font-size:20px; border-right:1px solid var(--rule); }
+.sections button:checked, .sections button:active { background:var(--fill); color:var(--on-fill); }
+.sections button.mob { min-width:116px; margin-right:14px; font-weight:700; font-size:24px; letter-spacing:.5px; color:var(--ink);
+  border:4px solid #EC4552; }
+.sections button.mob.afloat { background:var(--alarm); color:#FFFFFF; }
+.count { background:var(--caution); color:#0E1518; font-family:"Barlow Semi Condensed"; font-weight:700; font-size:14px; padding:0 6px; border-radius:2px; }
+.keys { min-width:80px; border-left:1px solid var(--edge); }
+.keys > button { background:var(--frame); color:var(--ink); font-family:"Barlow Semi Condensed"; font-weight:600; font-size:19px; line-height:21px; min-height:50px; min-width:0; padding:0 4px; border-bottom:1px solid var(--rule); }
+.keys > button:checked, .keys > button:active { background:var(--fill); color:var(--on-fill); }
+.keys > button.part { border-top:3px solid var(--rule); }
+
+/* ---- the margin: panel at the left, ruler below ------------------------------------------------------------- */
+.panel { background:var(--sheet); border-right:1px solid var(--edge); }
+.panel-head { min-height:51px; border-bottom:1px solid var(--rule); }
+.panel-head > button { min-width:60px; border-left:1px solid var(--rule); color:var(--ink); background:var(--sheet); }
+.ruler { background:var(--sheet); border-top:1px solid var(--edge); }
+.course { background:var(--course-fill); color:var(--on-course); }
+.course .unit, .course .lb, .course .sm { color:var(--on-course); }
+.cells { border-bottom:1px solid var(--rule); }
+.cells > * { padding:7px 0 8px 12px; border-right:1px solid var(--rule); }
+.cells > *:first-child { padding-left:16px; }
+.cells > *:last-child { border-right:none; }
+.row { border-bottom:1px solid var(--rule); }
+.row.on { background:var(--fill); color:var(--on-fill); }
+.row.on .lb, .row.on .sm, .row.on .unit { color:var(--on-fill); }
+.footer { background:var(--tray); border-top:1px solid var(--edge); min-height:63px; }
+.footer > button { background:var(--tray); color:var(--ink); font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; border-right:1px solid var(--rule); }
+.footer > button:last-child { border-right:none; }
+.footer > button:checked, .footer > button:active { background:var(--fill); color:var(--on-fill); }
+.sign { background:var(--caution); color:#0E1518; }
+.limit { background:#FFFFFF; color:#0E1518; border:3px solid #0E1518; border-radius:4px; font-family:"Barlow Condensed"; font-weight:700; font-size:60px; line-height:56px; }
+.limit .word { font-family:"Barlow Semi Condensed"; font-weight:700; font-size:13px; line-height:16px; }
+.night .limit { background:#B4BEC1; }
+
+/* ---- pages -------------------------------------------------------------------------------------------------- */
+.tabs { background:var(--sheet); min-height:51px; border-bottom:1px solid var(--edge); }
+.tabs > button { background:var(--sheet); color:var(--ink); padding:0 20px; font-family:"Barlow Semi Condensed"; font-weight:600; font-size:18px; border-right:1px solid var(--rule); }
+.tabs > button:checked, .tabs > button:active { background:var(--field); box-shadow:inset 0 -5px 0 var(--ink); }
+.side > button { background:var(--sheet); color:var(--ink); border-bottom:1px solid var(--rule); font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; padding:0 20px; }
+.side > button:checked, .side > button:active { background:var(--field); box-shadow:inset 6px 0 0 var(--ink); }
+.block { border-top:2px solid var(--ink); padding-top:7px; }
+.block > .title { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:15px; }
+
+/* ---- keys (buttons), choices, switches, fields, sliders -------------------------------------------------------- */
+button.key { min-height:50px; padding:0 16px; background:var(--field); color:var(--ink); border:1px solid var(--edge); border-radius:2px;
+  font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; }
+button.key.main, button.key:checked, button.key:active { background:var(--fill); color:var(--on-fill); border-color:var(--fill); }
+button.key.go { background:var(--course-fill); color:var(--on-course); border-color:var(--course-fill); }
+button.key.danger { color:var(--alarm-ink); border-color:var(--alarm-ink); }
+button.key.armed { background:var(--alarm); color:#FFFFFF; border-color:var(--alarm); }
+button.key:disabled { background:transparent; color:var(--off); border-color:var(--rule); }
+.choice { border:1px solid var(--edge); border-radius:2px; background:var(--field); }
+.choice > button { min-height:50px; background:var(--field); color:var(--ink); border-right:1px solid var(--rule); font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; }
+.choice > button:last-child { border-right:none; }
+.choice > button:checked, .choice > button:active { background:var(--fill); color:var(--on-fill); }
+.tick { min-width:18px; min-height:18px; border:2px solid var(--edge); border-radius:2px; background:var(--field); color:transparent; }
+.on > .tick, :checked > .tick { background:var(--fill); border-color:var(--fill); color:var(--on-fill); }
+.cm entry { min-height:50px; padding:0 14px; background:var(--field); color:var(--ink); border:1px solid var(--edge); border-radius:2px; font-size:19px; caret-color:var(--course); }
+.cm entry:focus-within { border:2px solid var(--ink); padding:0 13px; }
+.cm scale { min-height:52px; padding:0 9px; }
+.cm scale > trough { min-height:6px; background:var(--edge); border:none; border-radius:0; }
+.cm scale > trough > highlight { min-height:6px; background:var(--ink); border:none; border-radius:0; }
+.cm scale > trough > slider { min-width:14px; min-height:34px; margin:-16px -9px; background:var(--field); border:2px solid var(--ink); border-radius:2px; box-shadow:none; }
+
+/* ---- warnings and alarms ---------------------------------------------------------------------------------------- */
+.warning:not(.alertcard) { background:var(--caution); color:#0E1518; min-height:64px; font-family:"Barlow Semi Condensed"; font-weight:600; font-size:16px; }
+.warning:not(.alertcard) .title { font-weight:700; font-size:23px; }
+.warning:not(.alertcard) > button { background:var(--caution); color:#0E1518; min-height:64px; padding:0 20px; border-left:1px solid rgba(0,0,0,.35); font-weight:700; font-size:18px; }
+.warning:not(.alertcard) > button.ok { background:#0E1518; color:#FFFFFF; min-width:64px; font-size:20px; }
+.alarm { background:var(--alarm); color:#FFFFFF; min-height:96px; font-family:"Barlow Semi Condensed"; font-weight:600; font-size:20px; }
+.alarm.flash { background:#0E1518; }
+.alarm .title { font-weight:700; font-size:34px; }
+.alarm button { min-height:60px; padding:0 24px; border:2px solid #FFFFFF; border-radius:2px; background:transparent; color:#FFFFFF; font-weight:700; font-size:21px; }
+.alarm button.first { background:#FFFFFF; color:#0E1518; }
+.alarm button.armed { background:#0E1518; border-color:#0E1518; }
+.notice { background:var(--fill); color:var(--on-fill); min-height:52px; padding:0 16px; font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; }
+
+/* ---- libadwaita's own parts (menus, switches, drop-downs) take their colours from ours --------------------------- */
+window.cm { --window-bg-color:var(--sheet); --window-fg-color:var(--ink); --view-bg-color:var(--field); --view-fg-color:var(--ink);
+  --card-bg-color:var(--field); --card-fg-color:var(--ink); --popover-bg-color:var(--field); --popover-fg-color:var(--ink);
+  --dialog-bg-color:var(--sheet); --dialog-fg-color:var(--ink); --accent-bg-color:var(--fill); --accent-fg-color:var(--on-fill);
+  --accent-color:var(--ink); --destructive-bg-color:var(--alarm); --destructive-fg-color:#FFFFFF; --destructive-color:var(--alarm-ink); }
+.cm popover > contents { border-radius:2px; border:1px solid var(--edge); box-shadow:none; padding:4px; background:var(--field); color:var(--ink); }
+.cm popover > arrow { background:var(--field); border:1px solid var(--edge); }
+.cm button image { -gtk-icon-size:24px; }
+.cm dropdown > button, .cm menubutton > button { min-height:50px; padding:0 14px; background:var(--field); color:var(--ink); border:1px solid var(--edge); border-radius:2px;
+  font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; }
+.cm dropdown > button image, .cm menubutton > button image { -gtk-icon-size:18px; }
+.cm popover listview > row, .cm popover list > row { min-height:46px; padding:0 14px; border-radius:0; font-size:17px; }
+.cm popover listview > row:selected, .cm popover list > row:selected { background:var(--fill); color:var(--on-fill); }
+.cm toggle-group { min-height:52px; padding:0; border:1px solid var(--edge); border-radius:2px; background:var(--field); box-shadow:none; }
+.cm toggle-group toggle { min-height:50px; margin:0; padding:0 12px; border-radius:0; background:var(--field); color:var(--ink); box-shadow:none;
+  border-right:1px solid var(--rule); font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; }
+.cm toggle-group toggle:checked { background:var(--fill); color:var(--on-fill); }
+.cm toggle-group separator { background:none; min-width:0; margin:0; }
+.cm switch { min-width:56px; min-height:30px; margin:8px 0; padding:0; border-radius:2px; border:1px solid var(--edge); background:var(--tray); box-shadow:none; outline:none; }
+.cm switch:checked { background:var(--fill); border-color:var(--fill); }
+.cm switch > slider { min-width:28px; min-height:28px; margin:1px; border-radius:1px; background:var(--field); border:1px solid var(--edge); box-shadow:none; }
+.cm switch:checked > slider { border-color:var(--fill); }
+.cm spinbutton { min-height:50px; border:1px solid var(--edge); border-radius:2px; background:var(--field); color:var(--ink); box-shadow:none; outline:none; font-size:19px; }
+.cm spinbutton > button { min-width:50px; background:var(--field); color:var(--ink); border-left:1px solid var(--rule); border-radius:0; }
+.cm spinbutton > button:active { background:var(--fill); color:var(--on-fill); }
+.cm progressbar > trough { min-height:8px; border-radius:0; background:var(--tray); }
+.cm progressbar > trough > progress { min-height:8px; border-radius:0; background:var(--ink); }
+.cm levelbar trough, .cm levelbar block { border-radius:0; min-height:8px; }
+.cm textview, .cm textview text { background:var(--field); color:var(--ink); }
+.cm toast { background:var(--fill); color:var(--on-fill); border-radius:2px; min-height:62px; margin:0 12px 38px 12px; padding:4px 10px 4px 20px; box-shadow:none;
+  font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; }
+.cm toast button { color:var(--on-fill); background:none; min-height:46px; padding:0 14px; }
+.cm toast label { font-size:24px; font-weight:600; }
+
+/* ---- what the pages of the first layout are made of, drawn in this one's way: rules instead of cards --------------- */
+.cm .page { background:var(--sheet); }
+.cm .card { border:none; border-top:2px solid var(--ink); border-radius:0; box-shadow:none; background:none; padding:7px 0 14px 0; }
+.cm .card-title { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; color:var(--ink); }
+.cm .card-title image { -gtk-icon-size:20px; color:var(--ink2); }
+.cm .caption, .cm .dim, .cm label.small, .cm .tiny, .cm .row-sub { font-family:"Barlow Semi Condensed"; font-weight:500; font-size:15px; color:var(--ink2); }
+.cm .caption { font-weight:600; }
+.cm .body { font-size:17px; }
+.cm .mono { font-family:"Noto Sans Mono", monospace; }
+.cm .value-xl, .cm .freq { font-family:"Barlow Condensed"; font-weight:600; font-size:56px; }
+.cm .value-l { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:30px; }
+.cm .value-m { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:21px; }
+.cm .good { color:var(--live); } .cm .fair { color:var(--caution-ink); } .cm .poor { color:var(--alarm-ink); }
+.cm .accent { color:var(--ink); font-weight:600; } .cm .cyan { color:var(--info); }
+.cm .tile { border-left:1px solid var(--rule); padding:2px 12px; }
+.cm button.big, .cm button.pill, .cm button.band, .cm button.fab, .cm button.small, .cm button.ibtn, .cm button.freqtab {
+  min-height:50px; padding:0 14px; background:var(--field); color:var(--ink); border:1px solid var(--edge); border-radius:2px;
+  font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; }
+.cm button.pill, .cm button.freqtab { min-height:46px; }
+.cm button.big.tight { padding:0 8px; }
+.cm button.fab, .cm button.ibtn { min-width:56px; padding:0 6px; }
+.cm button.flat { background:none; border:none; min-height:46px; padding:0 10px; color:var(--ink); }
+.cm button.launch { min-height:86px; min-width:112px; padding:6px; background:var(--field); color:var(--ink); border:1px solid var(--edge); border-radius:2px;
+  font-family:"Barlow Semi Condensed"; font-weight:600; font-size:16px; }
+.cm button.launch image { -gtk-icon-size:34px; }
+.cm button.big:checked, .cm button.pill:checked, .cm button.fab:checked, .cm button.freqtab:checked, .cm button.band.on, .cm button.accent-btn,
+.cm button.big:active, .cm button.pill:active, .cm button.fab:active, .cm button.band:active, .cm button.ibtn:active, .cm button.launch:active, .cm button.freqtab:active {
+  background:var(--fill); color:var(--on-fill); border-color:var(--fill); }
+.cm button.danger-btn, .cm button.fab.mob { color:var(--alarm-ink); border-color:var(--alarm-ink); }
+.cm button.danger-btn:active, .cm button.fab.rec:checked, .cm button.rec-on, .cm button.lock-on { background:var(--alarm); color:#FFFFFF; border-color:var(--alarm); }
+.cm button:disabled { color:var(--off); border-color:var(--rule); background:none; }
+.cm .float, .cm .infocard, .cm .sheet { background:var(--sheet); border:1px solid var(--edge); border-radius:0; }
+.cm .infocard { padding:12px 14px; }
+.cm .sheet-title, .cm .infotitle { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:21px; }
+.cm .infotitle image { -gtk-icon-size:24px; }
+.cm .road { padding:8px 14px; } .cm .road-name { font-weight:600; font-size:20px; }
+.cm .road .limit { font-size:30px; line-height:32px; padding:0 8px; min-width:34px; }
+.cm .limit.fast { background:var(--alarm); color:#FFFFFF; border-color:#FFFFFF; }
+.cm .banner-mob { background:var(--alarm); color:#FFFFFF; padding:10px 14px; }
+.cm .banner-mob .value-l, .cm .banner-mob .card-title, .cm .banner-mob .row-sub, .cm .banner-mob image { color:#FFFFFF; }
+.cm .banner-info { background:var(--sheet); color:var(--ink); border:1px solid var(--edge); padding:8px 14px; font-weight:600; }
+.cm .banner-info.alarm { background:var(--alarm); color:#FFFFFF; }
+.cm .guide-arrow { -gtk-icon-size:60px; color:var(--course); min-width:64px; }
+.cm .guide-dist { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:32px; } .cm .guide-text { font-weight:600; font-size:21px; }
+.cm list, .cm list.rows, .cm list.boxed-list { background:none; border:none; border-radius:0; box-shadow:none; }
+.cm list > row { padding:7px 6px; border-radius:0; border-bottom:1px solid var(--rule); background:none; }
+.cm list > row.activatable:active, .cm list > row:selected { background:var(--fill); color:var(--on-fill); }
+.cm .row-title, .cm .alert-name { font-weight:600; font-size:17px; }
+.cm .row-icon { -gtk-icon-size:22px; color:var(--ink2); } .cm .dot { -gtk-icon-size:11px; }
+.cm .snr { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:16px; padding:0 6px; border:1px solid var(--edge); border-radius:2px; }
+.cm .alertcard { border:none; border-top:4px solid var(--caution); border-radius:0; box-shadow:none; background:none; padding:7px 0 12px 0; }
+.cm .alertcard image { color:var(--caution-ink); }
+.cm .alertcard.statement, .cm .alertcard.advisory { border-top-color:var(--edge); } .cm .alertcard.statement image, .cm .alertcard.advisory image { color:var(--ink2); }
+.cm .ask-answer { font-size:19px; } .cm .big-entry { min-height:50px; font-size:19px; }
+.cm .freqhead { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:15px; color:var(--ink2); }
+.cm .freqrow { padding:8px 14px; border-bottom:1px solid var(--rule); } .cm .freqval, .cm .sdr-status { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:20px; }
+.cm .catdot { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:14px; padding:0 6px; border:1px solid var(--edge); border-radius:2px; }
+.cm button.star, .cm button.star-on { min-width:46px; min-height:46px; background:none; } .cm button.star { color:var(--off); } .cm button.star-on { color:var(--ink); }
+.cm .memrow { padding:4px 2px; }
+
+/* ---- the frame of this program ------------------------------------------------------------------------------------ */
+.strip button { background:none; color:var(--ink); }
+.strip .cell { padding:0; }
+.strip .cell > * { padding:0 11px; }
+.strip button:active { background:var(--fill); color:var(--on-fill); }
+.strip image { -gtk-icon-size:23px; }
+.strip .num { font-size:23px; line-height:26px; } .strip .num.l { font-size:31px; line-height:34px; }
+.strip .sm, .strip .unit { font-size:17px; line-height:20px; }
+.sections image { -gtk-icon-size:25px; }
+.strip .num.dimmed { color:var(--off); }
+.strip .num.height { color:var(--ink2); font-weight:500; }
+.strip .sm.place { font-size:20px; line-height:24px; }
+.strip .cell.weak .num, .strip .cell.weak .sm, .strip .cell.weak image, .strip .cell.weak button { color:#0E1518; }
+.strip .cell.lost .num, .strip .cell.lost .sm, .strip .cell.lost image, .strip .cell.lost button { color:#FFFFFF; }
+.sections button.side-key { min-width:71px; }
+.sections button.side-key image { -gtk-icon-size:26px; }
+.tabs > button.door { color:var(--ink2); }
+.warning.loud { background:var(--alarm); color:#FFFFFF; } .warning.loud > button { background:#FFFFFF; color:#0E1518; }
+.warning.loud > box > button { background:#FFFFFF; color:#0E1518; min-height:64px; padding:0 20px; border-radius:0; font-weight:700; font-size:18px; } .warning.loud > box > button.ok { background:#0E1518; color:#FFFFFF; min-width:64px; font-size:20px; }
+
+/* ---- the map's panels (cm_map.py) ----------------------------------------------------------------------------------- */
+.cm button.tick-row { min-height:39px; padding:0 2px; background:none; color:var(--ink); border-bottom:1px solid var(--rule); font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; }
+.cm button.tick-row:active { background:var(--tray); }
+.cm button.tick-row image.tick { -gtk-icon-size:16px; min-width:18px; min-height:18px; border:2px solid var(--edge); border-radius:2px; background:var(--field); color:transparent; }
+.cm button.tick-row:checked image.tick { background:var(--fill); border-color:var(--fill); color:var(--on-fill); }
+.cm .choice-grid > button { background:var(--field); color:var(--ink); border-right:1px solid var(--rule); border-bottom:1px solid var(--rule); padding:0 2px;
+  font-family:"Barlow Semi Condensed"; font-weight:600; font-size:16px; }
+.cm .choice-grid > button:checked, .cm .choice-grid > button:active { background:var(--fill); color:var(--on-fill); }
+.cm .side { border-left:1px solid var(--rule); }
+.cm button.status-line { background:var(--sheet); color:var(--ink); min-height:51px; padding:0 16px; border-bottom:1px solid var(--edge); font-family:"Barlow Semi Condensed"; font-weight:600; font-size:20px; }
+.cm button.status-line:active { background:var(--fill); color:var(--on-fill); }
+.cm .road-block { background:var(--sheet); border-top:1px solid var(--edge); border-right:1px solid var(--edge); padding:9px 14px 6px 16px; }
+.cm .red-block { background:var(--alarm); color:#FFFFFF; padding:8px 16px 14px 16px; }
+.cm .red-block .sm, .cm .red-block .head, .cm .red-block .name { color:#FFFFFF; }
+.cm button.turn-line { background:var(--course-fill); color:var(--on-course); min-height:52px; padding:0 14px; } .cm button.turn-line label, .cm button.turn-line image { color:var(--on-course); }
+.cm button.turn-line image { -gtk-icon-size:30px; }
+.cm button.status-line.near { background:var(--caution); color:#0E1518; }
+.cm .cell-in { padding:8px 14px 8px 16px; } .cm .next { border-left:1px solid var(--rule); }
+.cm .row > .cell-in { padding:7px 10px 7px 16px; } .cm .row > .cell-in.next { padding-left:12px; }
+.cm .steer label { color:var(--on-course); }
+.cm .sail-row { padding:6px 12px 6px 16px; min-height:42px; }
+.cm .turn { padding:8px 14px 12px 16px; min-height:184px; }
+.cm .turn label, .cm .turn image { color:var(--on-course); }
+.cm .turn image { -gtk-icon-size:104px; }
+.cm .guide-far { font-family:"Barlow Condensed"; font-weight:600; font-size:64px; line-height:62px; }
+.cm .sim-line { background:var(--caution); padding:4px 16px; } .cm .sim-line label { color:#0E1518; }
+.cm .speed-row { padding:9px 16px 8px 16px; }
+.cm .limit.fast { background:var(--caution); color:#0E1518; border-color:#0E1518; }
+.cm button.tool-row { background:none; color:var(--ink); padding:0 16px; border-bottom:1px solid var(--rule); font-family:"Barlow Semi Condensed"; font-weight:600; font-size:20px; }
+.cm button.tool-row:active { background:var(--fill); color:var(--on-fill); }
+.cm .panel-head entry { border:none; background:none; min-height:51px; } .cm .panel-head entry:focus-within { border:none; padding:0 14px; }
+.cm .panel-head toggle-group { min-height:40px; } .cm .panel-head toggle-group toggle { min-height:38px; }
+.cm .panel-head > button, .cm .panel-head > menubutton > button { background:none; border:none; border-left:1px solid var(--rule); border-radius:0; padding:0 14px; font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; }
+.cm .panel-head > button:active { background:var(--fill); color:var(--on-fill); }
+.cm .footer > button.main { background:var(--fill); color:var(--on-fill); } .cm .footer > button.go { background:var(--course-fill); color:var(--on-course); }
+.cm .footer > button.danger { color:var(--alarm-ink); }
+
+/* ---- the receiver section (cm_radio.py) ------------------------------------------------------------------------------- */
+.tabs > button { padding:0 15px; }
+.cm .tabs menubutton.tab-key > button { min-height:51px; border:none; border-left:1px solid var(--rule); border-radius:0; background:var(--sheet); padding:0 18px; font-size:18px; }
+.cm .tabs entry { min-height:51px; border:none; border-left:1px solid var(--rule); } .cm .tabs entry:focus-within { border:none; border-left:1px solid var(--rule); padding:0 14px; }
+.console-head { min-height:103px; padding:0 14px 0 16px; border-bottom:1px solid var(--rule); }
+.console-bar { padding:5px 8px 5px 8px; background:var(--tray); border-top:1px solid var(--rule); }
+.console-keys { min-height:83px; padding:0 14px 0 16px; border-top:1px solid var(--edge); }
+.cm button.key { min-width:0; } .cm button.key.tall { min-height:70px; } .cm button.key.small { min-height:40px; padding:0 12px; }
+.az-way { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; }
+.place-keys button.key { padding:0 11px; }
+.cm button.key.two { min-height:62px; } .cm button.key.digit { min-height:58px; font-size:26px; }
+.cm .console-bar dropdown > button { min-height:40px; }
+.channel-box { background:var(--fill); min-width:84px; min-height:80px; padding:2px 4px; }
+.channel-box label { color:var(--on-fill); } .channel-box .no { font-size:58px; line-height:50px; } .channel-box .no.tight { font-size:44px; line-height:50px; }
+.cm menubutton.freq-key > button { min-height:0; padding:0; background:none; border:none; } .cm menubutton.freq-key > button:active { background:var(--tray); }
+.cm list > row.mem { min-height:47px; padding:0 14px; }
+.cm list > row.on { background:var(--fill); } .cm list > row.on label, .cm list > row.on image { color:var(--on-fill); }
+.cm .bank-head dropdown { margin:0; } .cm .bank-head dropdown > button { min-height:51px; border:none; border-bottom:1px solid var(--rule); border-radius:0; padding:0 14px; }
+.cm .bank-head > dropdown { min-width:341px; }
+.cm switch.inline { min-height:22px; margin:0; } .cm switch.inline > slider { min-height:20px; min-width:26px; }
+.cm .slim { min-height:39px; border-bottom:1px solid var(--rule); } .cm .slim switch { margin:3px 0; }
+.cm .tasks > button { background:none; color:var(--ink); min-height:49px; padding:0 8px; border-bottom:1px solid var(--rule); }
+.cm .tasks > button.on, .cm .tasks > button:active { background:var(--fill); color:var(--on-fill); } .cm .tasks > button.on .sm { color:var(--on-fill); }
+.on-air { min-height:6px; background:var(--alarm); }
+.cm button.talk { min-height:96px; background:var(--field); color:var(--ink); border:3px solid var(--ink); border-radius:2px; font-family:"Barlow Semi Condensed"; font-weight:700; font-size:26px; }
+.cm button.talk:active { background:var(--fill); color:var(--on-fill); }
+.cm button.stop { min-height:96px; background:var(--alarm); color:#FFFFFF; border-radius:2px; font-family:"Barlow Semi Condensed"; font-weight:700; font-size:24px; }
+.cm button.stop:disabled { background:none; color:var(--off); border:1px solid var(--rule); }
+.middle { border-left:1px solid var(--edge); border-right:1px solid var(--edge); }
+.cm .freq-table { background:none; }
+.cm .freq-table > row { padding:0; border-bottom:1px solid var(--rule); background:none; border-radius:0; } .cm .freq-table > row:selected { background:var(--fill); color:var(--on-fill); }
+.cm .near-row { background:none; color:var(--ink); min-height:42px; padding:0; border-bottom:1px solid var(--rule); } .cm .near-row:active { background:var(--fill); color:var(--on-fill); }
+/* a radio of a connector (cm_connect.py): the held key, Stop in the strip, what stands beside, the list to connect from */
+.hold-key { min-height:62px; background:var(--field); color:var(--ink); border:2px solid var(--ink); }
+.hold-key .word { font-family:"Barlow Semi Condensed"; font-weight:700; font-size:24px; } .hold-key.on { background:var(--fill); } .hold-key.on label { color:var(--on-fill); }
+.cm button.strip-stop { background:var(--alarm); color:#FFFFFF; border:none; border-radius:0; padding:0 12px; min-height:0; }
+.cm button.strip-stop label { color:#FFFFFF; } .cm button.strip-stop .word { font-family:"Barlow Semi Condensed"; font-weight:700; font-size:27px; line-height:28px; }
+.beside-pick { padding:6px 8px; border-bottom:1px solid var(--rule); }
+.big-word { font-family:"Barlow Semi Condensed"; font-weight:700; font-size:30px; }
+.cm button.connect-row { padding:6px 10px; min-height:52px; border-radius:0; } .cm button.connect-row.on { background:var(--fill); } .cm button.connect-row.on label { color:var(--on-fill); }
+
+/* the answers beside the waterfall */
+.cm button.sig-row { padding:8px 0; min-height:52px; border-top:1px solid var(--rule); background:none; border-radius:0; }
+.beside { border-left:1px solid var(--edge); } .beside .panel { border-right:none; }
+.console-head button.key { padding:0 12px; } .cm .console-keys toggle-group toggle { padding:0 10px; } .cm .console-keys button.key { padding:0 11px; }
+
+/* ---- the weather section (cm_weather.py) ------------------------------------------------------------------------------ */
+.cm button.wx-warning { background:var(--caution); color:#0E1518; min-height:48px; padding:0 20px; font-family:"Barlow Semi Condensed"; font-weight:500; font-size:18px; }
+.cm button.wx-warning .title { font-weight:700; } .cm button.wx-warning.mild { background:var(--tray); color:var(--ink); }
+.fact { min-height:29px; border-bottom:1px solid var(--rule); }
+.days { border-top:2px solid var(--ink); border-bottom:1px solid var(--rule); }
+.days > button { background:none; color:var(--ink); padding:8px 10px 8px 12px; border-right:1px solid var(--rule); } .days > button:last-child { border-right:none; }
+.days > button:checked, .days > button:active { background:var(--field); box-shadow:inset 0 5px 0 var(--ink); }
+.late { color:var(--ink2); }
+.say { font-size:19px; line-height:27px; } .say.long { font-size:16px; line-height:21px; }
+.sign-caution { -gtk-icon-size:26px; color:var(--caution-ink); }
+
+/* ---- the amateur section (cm_amateur.py) ------------------------------------------------------------------------------ */
+.bands { min-height:62px; border-bottom:1px solid var(--edge); }
+.bands > button { background:none; color:var(--ink); padding:0; min-height:62px; border-right:1px solid var(--rule); } .bands > button:last-child { border-right:none; }
+.bands > button.on, .bands > button:active { background:var(--fill); color:var(--on-fill); } .bands > button.on label, .bands > button:active label { color:var(--on-fill); }
+.console-head > .cell { padding:0 16px 0 0; margin-right:16px; border-right:1px solid var(--rule); min-height:80px; }
+.console-bar.low { border-top:none; border-bottom:1px solid var(--rule); padding:7px 12px; }
+.cm menubutton.key-menu > button { min-height:51px; border:1px solid var(--edge); border-radius:2px; background:var(--field); padding:0 16px; font-family:"Barlow Semi Condensed"; font-weight:600; font-size:18px; }
+
+/* ---- the tablet and library sections (cm_tablet.py, cm_library.py) ----------------------------------------------------- */
+.fact.tall { min-height:35px; }
+.fact .off, .off { color:var(--off); } .fact .live { color:var(--live); } .fact .caution { color:var(--caution-ink); }
+.setting { min-height:73px; border-bottom:1px solid var(--rule); } .setting.low { min-height:62px; } .tight-rows .setting { min-height:52px; }
+.setting progressbar trough, .setting progressbar progress { min-height:6px; border-radius:0; } .setting progressbar progress { background:var(--ink); } .setting progressbar.still progress { background:var(--off); }
+.line { border-bottom:1px solid var(--rule); }
+.cm button.book { background:var(--field); color:var(--ink); border:1px solid var(--edge); border-radius:2px; min-height:70px; padding:0 16px; } .cm button.book:active { background:var(--fill); color:var(--on-fill); }
+.cm button.key.plain { font-weight:500; } .cm button.key.icon { min-width:52px; padding:0; }
+.cm button.key.danger { color:var(--alarm-ink); border-color:var(--alarm-ink); }
+.cells.four > * { padding:6px 0 7px 12px; } .cells.four > *:nth-child(odd) { padding-left:0; } .cells.four > *:nth-child(even) { border-right:none; }
+.cm button.talk, .cm button.stop { min-height:90px; }
+.walk-line { padding:10px 14px 10px 16px; border-bottom:1px solid var(--rule); } .walk-line.off-trail { background:var(--caution); } .walk-line.off-trail label, .walk-line.off-trail image { color:#0E1518; }
+.cm .walk-head { padding:8px 14px 10px 16px; } .cm .walk-head label { color:var(--on-course); } .cm .cells .guide-far { font-size:46px; line-height:44px; }
+.cm .rec-dot { min-width:14px; min-height:14px; border-radius:7px; background:var(--alarm); }
+.cm .wx-hours { margin-top:-12px; }
+.keys label { line-height:21px; }
+.cam-pic { background:#000; }
+
+/* gas stations to pick from */
+.panel button.fuel-row { background:none; border:0; border-bottom:1px solid var(--edge); border-radius:0; padding:5px 8px 5px 16px; min-height:66px; }
+.panel button.fuel-row:active { background:var(--fill); }
+.fuel-name { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:20px; line-height:23px; color:var(--ink); }
+.fuel-far { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; line-height:20px; color:var(--ink); }
+.panel button.fuel-shut { background:none; border:0; border-left:1px solid var(--edge); border-bottom:1px solid var(--edge); border-radius:0; padding:0 8px; min-width:62px; font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; color:var(--ink2); }
+.panel button.fuel-shut:active { background:var(--fill); }
+.panel .fuel-tabs > button { padding:0 4px; min-width:0; font-size:17px; }
+.panel .fuel-which { margin:10px 16px 4px 16px; }
+.panel .fuel-which button { padding:0 6px; min-width:0; }
+.fuel-stop { padding:12px 16px; min-height:52px; border-bottom:1px solid var(--rule); }
+.panel button.arrivals { background:none; border:0; border-bottom:1px solid var(--rule); border-radius:0; padding:2px 14px 2px 16px; min-height:0; }
+.panel button.arrivals:active { background:var(--fill); }
+.arr-n { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:16px; color:var(--ink2); min-width:10px; }
+.arr-name { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:18px; color:var(--ink); }
+.arr-far { font-family:"Barlow Semi Condensed"; font-weight:500; font-size:16px; color:var(--ink2); }
+.arr-at { font-family:"Barlow Semi Condensed"; font-weight:700; font-size:20px; color:var(--ink); }

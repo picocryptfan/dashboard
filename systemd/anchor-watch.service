@@ -1,0 +1,15 @@
+[Unit]
+Description=Anchor watch (sounds the alarm if the boat drags or the GPS fails)
+# only while an anchor is set; starts again by itself after a reboot
+ConditionPathExists=%h/.local/share/gridsquare/anchor.json
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/python3 %h/.local/share/gridsquare/anchor_watch.py
+Restart=on-failure
+RestartSec=1
+WatchdogSec=20
+
+[Install]
+WantedBy=default.target

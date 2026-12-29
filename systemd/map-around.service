@@ -1,0 +1,11 @@
+[Unit]
+Description=Maps for wherever the tablet is: adds new areas to the map downloads
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/share/gridsquare/map_around.py
+Nice=15
+# only what the screen leaves over
+CPUWeight=idle
+IOSchedulingClass=idle

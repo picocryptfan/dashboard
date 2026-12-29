@@ -1,0 +1,9 @@
+[Unit]
+Description=Look every ten minutes whether the place we are at needs maps
+
+[Timer]
+OnStartupSec=2min
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target
