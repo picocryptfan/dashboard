@@ -578,6 +578,11 @@ class Logbook:
         with self.lock:
             return self.db.execute("SELECT count(*) FROM qso WHERE gone=0 AND call=?", (call.upper(),)).fetchone()[0]
 
+    def calls(self):
+        """All callsigns in the log."""
+        with self.lock:
+            return {c for c, in self.db.execute("SELECT DISTINCT call FROM qso WHERE gone=0")}
+
     def activation(self, park):
         """The contacts of the latest activation of this park, oldest first."""
         rows = []

@@ -3,6 +3,7 @@ and villages, the search data of the offline street map (OpenStreetMap, all of C
 Takes a few minutes: python3 places_build.py"""
 import glob
 import json
+import lzma
 import math
 import os
 import re
@@ -12,6 +13,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import places  # noqa: E402
+import regions  # noqa: E402
 from places import KINDS, fold  # noqa: E402
 
 FOLDER = os.path.expanduser("~/Maps/places")
@@ -222,14 +224,17 @@ def honest(kind, name):
 
 
 CHAINS = re.compile(r"petro-?canada(?! gas station & petro-pass)|canadian tire|home hardware|\brona\b", re.I)            # they say so on their pages (December 2026)
+CHAINS_US = re.compile(r"home depot|\blowe'?s\b(?! foods| market)|walmart(?! neighborhood)", re.I)          # Blue Rhino or AmeriGas in front of the store
 NOT_THERE = re.compile(r"petro-pass|auto service|auto cent|service cent|garden|warehouse|distribution|financial|kitchen|design|furniture", re.I)
 
 
 def usual(d, table):
-    """w: a shop of a chain that exchanges propane cylinders at most of its places in Canada. Not known for this one, so it is said that way."""
-    rows = d.execute(f"SELECT id, name, has FROM {table} WHERE kind IN ('fuel', 'hardware', 'department', 'propane') AND substr(address, -2) IN "
-                     "('ON', 'QC', 'NB', 'NS', 'PE', 'NL', 'MB', 'SK', 'AB', 'BC', 'YT', 'NT', 'NU')").fetchall()
-    rows = [(has + "w", i) for i, name, has in rows if CHAINS.search(name) and not NOT_THERE.search(name) and "x" not in has and "w" not in has]
+    """w: a shop of a chain that exchanges propane cylinders at most of its places in this country. Not known for this one, so it is said that way."""
+    rows = []
+    for chains, states in ((CHAINS, regions.CANADA), (CHAINS_US, regions.STATES)):
+        codes = ",".join(f"'{v[0]}'" for v in states.values())
+        rows += [(has + "w", i) for i, name, has in d.execute(f"SELECT id, name, has FROM {table} WHERE kind IN ('fuel', 'hardware', 'department', 'propane', 'supermarket') AND substr(address, -2) IN ({codes})").fetchall()
+                 if chains.search(name) and not NOT_THERE.search(name) and "x" not in has and "w" not in has]
     d.executemany(f"UPDATE {table} SET has = ? WHERE id = ?", rows)
     return len(rows)
 
@@ -247,11 +252,18 @@ def marked(w, log):
         some = [(math.hypot(p[0] - lat, (p[1] - lon) * math.cos(math.radians(lat))) * 111200, p) for j in (y - 1, y, y + 1) for i in (x - 1, x, x + 1) for p in at.get((j, i), ()) if p[4] in kinds]
         d, p = min(some, default=(1e9, None), key=lambda v: v[0])
         return p[2] if d < reach else None
+    here, known = os.path.dirname(os.path.abspath(__file__)), []
     try:
-        with open(f"{os.path.dirname(os.path.abspath(__file__))}/fuels.json") as f:
+        with open(f"{here}/fuels.json") as f:
             known = json.load(f)
     except (OSError, ValueError):
-        known = []
+        pass
+    try:
+        with lzma.open(f"{here}/given/fuels-us.json.xz", "rt", encoding="utf8") as f:
+            around = {(y + j, x + i) for y, x in {(round(k[0] / 100), round(k[1] / 70)) for k in at} for j in (-1, 0, 1) for i in (-1, 0, 1)}
+            known += [(*r, "", "", "", "")[:7] for r in json.load(f) if (round(r[0]), round(r[1])) in around]         # only where places were downloaded
+    except (OSError, ValueError, lzma.LZMAError):
+        pass
     new = 0
     for lat, lon, marks, name, where, phone, when in known:
         i = near(lat, lon, 120, ("fuel",)) or near(lat, lon, 150, ("propane",))

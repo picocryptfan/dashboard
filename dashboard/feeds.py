@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from gi.repository import GLib
 
 import battery
+import doors
 import lastheard
 import store
 import bigtiles
@@ -462,7 +463,9 @@ class Ships(threading.Thread):
             except OSError:             # another program has the port: it may be closed later
                 time.sleep(30)
         while True:
-            data, _ = s.recvfrom(4096)
+            data, (addr, _port) = s.recvfrom(4096)
+            if not doors.welcome("ships", addr, self.app.settings):
+                continue
             for line in data.decode("ascii", "replace").splitlines():
                 try:
                     self.nmea(line.strip())

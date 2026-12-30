@@ -14,6 +14,7 @@ import logbook
 import look
 import radio
 import smallwin
+import unworked
 from callsigns import country
 from cm_map import css, kids, take
 from cm_radio import block, column, fitted, mhz_text, sheet
@@ -21,7 +22,7 @@ from geo import dist_bearing
 from look import write
 from mapview import grid_centre
 from page_radio import BAND_RANGE, launchers
-from ui import L, button, clear, hbox, two_taps, vbox
+from ui import L, button, clear, hbox, toggle_group, two_taps, vbox
 from upright import Columns, Flow, SideList, not_on_phones, see, widths
 
 CYCLES = {"FT8": 15, "FT4": 7.5, "JS8": 15, "WSPR": 120, "Q65": 60}
@@ -232,6 +233,8 @@ class ChartAmateur:
             seen.setdefault(r[1], dict(zip(("ts", "call", "grid", "snr", "freq", "band", "mode", "src"), r)))
         heard = list(seen.values())
         self.cm_decoded.fill(heard)
+        if self.cm_which.get_active_name() == "needed" and self.cm_rep_stack.get_mapped():
+            self.cm_fill_reports()
         far = max((self.cm_reach(s)[0] or 0 for s in heard), default=0)
         self.cm_heard_sum.set_text(f"{len(heard)} station{'s' if len(heard) != 1 else ''} in the last hour" if heard else "No stations yet")
         self.cm_heard_sub.set_text(f"furthest {km_text(far)}" if far else self.digi_lbl.get_text().replace("  ·  ", ",  "))
@@ -350,10 +353,24 @@ class ChartAmateur:
                                  ("Mode", 48, "l", "body", lambda r: r["mode"]), ("Distance", 82, "r", "num s", lambda r: km_text(self.cm_hop(r)[0]))],
                                 lambda r: (r["tx"], r["rx"], r["ts"]), self.cm_show_report, "No reports yet.\nSearch for your callsign to see who hears you, or leave the field empty for what is heard near you.", phone=(0, 3, 4, 7))
         self.cm_report = self.cm_reports.below = vbox(spacing=10, margin_start=20, margin_end=20, margin_top=12, margin_bottom=12)
-        foot = hbox(self.psk_lbl, button("Show on the map", super().show_psk, "key small", "map"), spacing=12, cls="console-bar")
+        self.cm_needed = Table([("Station", 104, "l", "num s", lambda r: r["call"]), ("From", 0, "l", "body", lambda r: country(r["call"]) + (", new" if r["new"] else "")), ("Band", 46, "l", "body", lambda r: band_text(radio.band_of(r["freq"]))),
+                                ("Mode", 48, "l", "body", lambda r: r["mode"]), ("Heard by", 104, "l", "num s", lambda r: r["rx"]), ("To listener", 82, "r", "num s", lambda r: "here" if r["away"] == 0 else km_text(r["away"])),
+                                ("Ago", 60, "r", "num s", lambda r: unworked.ago(r["ts"]))],
+                               lambda r: r["call"], self.cm_show_needed, "No station that isn't in your log.\nLeave the field at the top empty and search: that asks what is heard near you.", phone=(0, 1, 5))
+        self.cm_needed.below = self.cm_report
+        self.cm_rep_stack = Gtk.Stack(vexpand=True, hexpand=True, hhomogeneous=False, vhomogeneous=False)
+        self.cm_rep_stack.add_named(self.cm_reports, "all")
+        self.cm_rep_stack.add_named(self.cm_needed, "needed")
+        self.cm_which = toggle_group([("all", "All"), ("needed", "Not in the log")], "all", self.cm_reports_kind)
+        foot = Flow(self.cm_which, self.psk_lbl, button("Show on the map", super().show_psk, "key small", "map"), spacing=12, cls="console-bar")
         self.psk_lbl.set_hexpand(True)
         self.cm_fill_reports()
-        return vbox(bar, Columns(vbox(self.cm_reports, foot, spacing=0, hexpand=True, cls="middle"), column(400, fitted(self.cm_report)), spacing=0, vexpand=True), spacing=0)
+        return vbox(bar, Columns(vbox(self.cm_rep_stack, foot, spacing=0, hexpand=True, cls="middle"), column(400, fitted(self.cm_report)), spacing=0, vexpand=True), spacing=0)
+
+    def cm_reports_kind(self, kind):
+        self.cm_rep_stack.set_visible_child_name(kind)
+        self.cm_fill_reports()
+        self.cm_show_needed(self.cm_needed.now()) if kind == "needed" else self.cm_show_report(self.cm_reports.now())
 
     @staticmethod
     def cm_hop(r):
@@ -362,14 +379,34 @@ class ChartAmateur:
 
     def cm_fill_reports(self):
         self.cm_reports.fill(sorted(self.psk_reports, key=lambda r: -r["ts"])[:500])
+        if self.cm_which.get_active_name() == "needed":
+            self.cm_needed.fill(unworked.rows(self.psk_reports, self.cm_decoded.rows if hasattr(self, "cm_decoded") else (), self.logbook.calls(), self.settings.get("callsign", ""), self.home())[:500])
 
     def show_psk(self):
         """In this layout the answer stays here, as a table; the map is one touch away."""
         self.set_layer("psk", True)
         self.cm_fill_reports()
 
+    def cm_show_needed(self, r):
+        """Who heard a station that isn't in the log, and the way to it from here."""
+        if not hasattr(self, "cm_which") or self.cm_which.get_active_name() != "needed":
+            return
+        clear(self.cm_report)
+        if not r:
+            return
+        at = grid_centre(r["tx_loc"][:6]) if r["tx_loc"] else None
+        km, way = dist_bearing(*self.home(), *at)[:2] if at else (None, None)
+        rows = [("From", country(r["call"])), ("Distance", f"{km_text(km)}, turn to {way_text(way)}" if at else ""), ("Frequency", f"{mhz_text(r['freq'])} MHz, {r['mode']}"), ("Heard by", ", ".join(x for x in (r["rx"], country(r["rx"])) if x)),
+                ("Listener", "" if r["away"] is None else "here" if r["away"] == 0 else f"{km_text(r['away'])} from here"), ("Strength", f"{db_text(r['snr'])} dB" if r["snr"] is not None else ""), ("Heard", time.strftime("%A %H:%M", time.localtime(r["ts"])))]
+        self.cm_report.append(block("Not in the log", L(r["call"], "big", wrap=False), *(hbox(L(k, "lb", wrap=False, width_request=90), L(v, "num s", wrap=False, ellipsize=3), spacing=8, cls="fact") for k, v in rows if v), spacing=4))
+        s = {"call": r["call"], "band": radio.band_of(r["freq"]), "mode": r["mode"], "snr": r["snr"] if r["away"] == 0 else None, "grid": r["tx_loc"]}
+        self.cm_report.append(hbox(button("Log contact", lambda: self.cm_log_this(s), "key"), button("On the map", lambda: self.cm_on_map(s), "key"), spacing=8, homogeneous=True))
+        words = [f"{r['by']} stations heard it." if r["by"] > 1 else "", "It would be the first from there in your log." if r["new"] else ""]
+        if any(words):
+            self.cm_report.append(L(" ".join(w for w in words if w), "sm"))
+
     def cm_show_report(self, r):
-        if not hasattr(self, "cm_report"):
+        if not hasattr(self, "cm_report") or hasattr(self, "cm_which") and self.cm_which.get_active_name() != "all":
             return
         clear(self.cm_report)
         if not r:
@@ -471,6 +508,8 @@ class ChartAmateur:
             self.az_show_all()
         elif name == "log":
             self.refresh_log()
+        elif name == "reports":
+            self.cm_fill_reports()              # the log may have grown
 
     # ------------------------------------------------------------------ Azimuth map
     def az_page(self):

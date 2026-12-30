@@ -46,8 +46,9 @@ class Nav:
 
     def __init__(self, app):
         self.app = app
-        self.waypoints = store.read_json(WPT, [], precious=True)
-        self.trip = store.read_json(TRIP, {})
+        test = getattr(app, "testing", False)               # a test picture shows nobody's own places
+        self.waypoints = store.read_json(WPT, [], precious=True) if not test else []
+        self.trip = store.read_json(TRIP, {}) if not test else {}
         self.trip.setdefault("km", 0.0)
         self.trip.setdefault("moving_s", 0.0)
         self.trip.setdefault("max_kmh", 0.0)

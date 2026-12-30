@@ -11,6 +11,7 @@ import cairo
 from gi.repository import Adw, GLib, GObject, Gtk
 
 import battery
+import doors
 import feeds
 import gpsshare
 import lastheard
@@ -502,6 +503,8 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         if not self.cm_settings.get_child_by_name(word):
             self.cm_settings.add_named(fitted(sheet(vbox(*make(), spacing=0, cls="block"))), word)
         self.cm_settings.set_visible_child_name(word)
+        if hasattr(self, "cm_others"):
+            self.show_others()
 
     def settings_look(self):
         colours = toggle_group([("light", "Day"), ("dark", "Night"), ("auto", "By the sun")], self.state.get("map_colours", "auto"), lambda k: k and self.set_look("map_colours", k))
@@ -555,9 +558,22 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         save = button("Save", self.on_save_settings, "key main")
         save.set_halign(Gtk.Align.END)
         save.set_size_request(200, -1)
+        others = Gtk.Switch(active=bool(self.settings.get("others_feed")))
+        others.connect("notify::active", lambda s, _p: self.keep_setting("others_feed", s.get_active()))
+        self.cm_others_say = L("", "sm")
+        self.cm_others = setting("Ships and WSJT-X from other computers", "", others)
+        self.cm_others.get_first_child().append(self.cm_others_say)
+        self.show_others()
         return [L("You and your station", "title"), setting("Callsign", "For APRS, Morse, the log and PSK Reporter", self.set_call), setting("Contact", "Sent only to Open Waters AIS, whose free ship positions need an email address or website", self.set_contact),
                 setting("Boat", "Read out in the words for a distress call", self.cm_boat["boat_name"]), setting("Marine call sign", "Of the boat's radio", self.cm_boat["boat_call"]),
-                setting("MMSI", "Of the boat's radio, for digital calls", self.cm_boat["boat_mmsi"]), vbox(save, margin_top=14)]
+                setting("MMSI", "Of the boat's radio, for digital calls", self.cm_boat["boat_mmsi"]),
+                self.cm_others, vbox(save, margin_top=14)]
+
+    def show_others(self):
+        """The switch is there once another computer has sent something, or when it is on."""
+        tried = doors.words()
+        self.cm_others.set_visible(bool(tried or self.settings.get("others_feed")))
+        self.cm_others_say.set_text(f"{tried + '. ' if tried else ''}Only for a network where you know everybody.")
 
     def on_save_settings(self):
         if getattr(self, "cm_boat", None):

@@ -210,6 +210,41 @@ def test_diesel_and_propane():
         assert any(dist_bearing(43.65, -79.38, p["lat"], p["lon"])[0] < 10 for p in places.by_kind(page_fuel.STOPS["exchange"][1], (43.65, -79.38), 40, 9, "xw"))
 
 
+def test_american_list():
+    """The marks of the American list go to the stations that are there; who fills propane is added, but only where places were downloaded at all."""
+    import sqlite3
+
+    import places_build
+    db, told = sqlite3.connect(":memory:"), []
+    db.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, kind TEXT, address TEXT, phone TEXT, web TEXT, lat REAL, lon REAL, weight REAL, has TEXT DEFAULT '', hours TEXT DEFAULT '')")
+    with places_build.lzma.open(os.path.join(os.path.dirname(places_build.__file__), "given", "fuels-us.json.xz"), "rt", encoding="utf8") as f:
+        known = places_build.json.load(f)
+    assert 8000 < len(known) < 60000 and all(len(r) in (3, 7) and set(r[2]) <= set("dnp") and 18 < r[0] < 72 for r in known)
+    diesel, propane = next(r for r in known if r[2] == "d" and 38 < r[0] < 42), next(r for r in known if "p" in r[2] and 38 < r[0] < 42 and r[3])
+    db.execute("INSERT INTO t(name, kind, address, lat, lon) VALUES ('Example Gas', 'fuel', '1 Main St, XX', ?, ?)", (diesel[0] + 0.0002, diesel[1]))
+    places_build.marked(db, told.append)
+    assert "d" in db.execute("SELECT has FROM t WHERE name = 'Example Gas'").fetchone()[0]
+    far = db.execute("SELECT COUNT(*) FROM t WHERE ABS(lat - ?) > 3 AND address LIKE '%, %' AND lat < 40 AND lon > -90 AND kind = 'propane'", (diesel[0],)).fetchone()[0]
+    db.execute("DELETE FROM t WHERE kind = 'propane'")
+    db.execute("INSERT INTO t(name, kind, address, lat, lon) VALUES ('Another', 'fuel', '2 Main St, XX', ?, ?)", (propane[0] + 0.1, propane[1]))
+    places_build.marked(db, told.append)
+    assert db.execute("SELECT has FROM t WHERE kind = 'propane' AND name = ?", (propane[3],)).fetchone()[0] == "p" and far == 0, (propane, far)
+
+
+def test_usual_chains():
+    """A chain counts only in the country where it does that."""
+    import sqlite3
+
+    import places_build
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT, kind TEXT, address TEXT, has TEXT DEFAULT '')")
+    rows = [("The Home Depot", "hardware", "1 Main St, Dayton, OH", "w"), ("The Home Depot", "hardware", "1 King St, Ottawa, ON", ""), ("Lowe's Home Improvement", "hardware", "2 Main St, Reno, NV", "w"), ("Lowes Foods", "supermarket", "3 Main St, Cary, NC", ""),
+            ("Walmart Supercenter", "department", "4 Main St, Waco, TX", "w"), ("Walmart Garden Center", "department", "4 Main St, Waco, TX", ""), ("Canadian Tire", "department", "5 King St, Ottawa, ON", "w"), ("Canadian Tire", "department", "5 Main St, Waco, TX", ""),
+            ("Lowell Street Gas", "fuel", "6 Main St, Boston, MA", "")]
+    db.executemany("INSERT INTO t(name, kind, address) VALUES (?, ?, ?)", [r[:3] for r in rows])
+    assert places_build.usual(db, "t") == 4 and [h for h, in db.execute("SELECT has FROM t ORDER BY id")] == [r[3] for r in rows]
+
+
 def test_own_marks():
     """What the person says about a station is stronger than the list, and one that the list knows nothing about is found."""
     assert [places.merged(h, o) for h, o in (("dpw", "D"), ("n", "d"), ("w", "x"), ("xw", "X"), ("", "dpX"), ("dp", ""))] == ["pwn", "d", "x", "", "dp", "dp"]

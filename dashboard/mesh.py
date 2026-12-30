@@ -129,7 +129,7 @@ class Mesh:
         self.app = app
         self.lock = threading.Lock()
         self.count = itertools.count(int(time.time()))
-        self.messages = store.read_json(LOG, [])[-300:]
+        self.messages = store.read_json(LOG, [])[-300:] if not getattr(app, "testing", False) else []
         self.nets = {"meshtastic": Net(app, self, "meshtastic", "meshbridge.py", "mesh", 200),
                      "meshcore": Net(app, self, "meshcore", "meshcorebridge.py", "meshcore", 160)}
 

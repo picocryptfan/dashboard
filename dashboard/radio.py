@@ -13,6 +13,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
+import doors
 import store
 
 HOME = os.path.expanduser("~")
@@ -75,8 +76,8 @@ KEEP_S = 30 * 86400     # how long heard stations are kept
 
 
 class SpotDB:
-    def __init__(self):
-        self.db = store.open_db(f"{DATA}/spots.db")
+    def __init__(self, path=None):
+        self.db = store.open_db(path or f"{DATA}/spots.db")
         self.lock = threading.Lock()
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS spots (ts REAL, call TEXT, grid TEXT, snr INTEGER,
@@ -173,9 +174,9 @@ def wait_for_port(sock, host, port, status):
 
 
 class WSJTXListener(threading.Thread):
-    def __init__(self, db, status_cb):
+    def __init__(self, db, status_cb, settings=None):
         super().__init__(daemon=True)
-        self.db, self.status_cb = db, status_cb
+        self.db, self.status_cb, self.settings = db, status_cb, settings if settings is not None else {}
         self.dial = {}   # client id -> (dial freq, mode)
         self.on_log = None  # callable(adif_text, source)
 
@@ -200,7 +201,9 @@ class WSJTXListener(threading.Thread):
                 except OSError:
                     pass
             try:
-                self.handle(s.recvfrom(65535)[0])
+                data, (addr, _port) = s.recvfrom(65535)
+                if doors.welcome("wsjtx", addr, self.settings):
+                    self.handle(data)
             except TimeoutError:
                 continue
             except Exception:           # not from WSJT-X, or damaged: keep listening

@@ -12,6 +12,7 @@ each, then closes. It makes up its own GPS position and can't change any saved d
   TD_TOUR_WX="lat,lon,zoom;hours;base"     the weather map: every kind, then a place on it, then playing
   TD_TOUR_PANELS=1                         layer and list panels, place cards (ship, aircraft), route planning
   TD_TOUR_CHART=1                          every panel's map
+  TD_TOUR_LIVE=1                           also ask for real aircraft, ships, APRS and parks: volunteers run those servers, so only when it is about them
   TD_TOUR_HAM=1                            made-up stations, reports and contacts for the amateur pages
   TD_TOUR_WARNED=1                         made-up weather warnings and a marine broadcast that was written down
   TD_TOUR_RADIO=1                          made-up signals, messages and sensors on the receiver's pages; or some of its panels: filters,edit
@@ -386,8 +387,19 @@ class Tour:
     def tablet_part(self, a):
         """The parts of the settings, and the pages that need something to show first."""
         app = self.app
-        if a in ("you", "maps", "sound", "warnings", "hazards", "hazards keys", "credits"):
+        if a == "needed":                       # stations that aren't in the log
+            self.ham()
+            app.logbook.calls = lambda: {"G4AAA", "W4BBB"}
+            app.psk_reports = [dict(r, tx=c, tx_loc=g, rx=r["rx"] if i % 3 else "VE3BBB", rx_loc=r["rx_loc"] if i % 3 else "FN25") for i, (r, (c, g)) in enumerate(zip(app.psk_reports, (
+                ("ZL1AAA", "RF73"), ("JA1AAA", "PM95"), ("G4AAA", "IO91"), ("OH2AAA", "KP20"), ("PY2AAA", "GG66"), ("W4CCC", "EM73"), ("VK2AAA", "QF56"), ("5B4AAA", "KM64"))))]
+            app.go_page("reports")
+            app.cm_which.set_active_name("needed")
+        elif a in ("you", "you others", "maps", "sound", "warnings", "hazards", "hazards keys", "credits"):
             a, *keys = a.split()
+            if keys == ["others"]:
+                import doors
+                doors.TRIED["ships"] = "192.0.2.7", time.time()
+                app.open_settings("You and your station", app.settings_you)
             app.go_page("settings")
             list(app.cm_set_keys.values())[("you", "units", "maps", "sound", "warnings", "hazards", "credits").index(a) + 1].set_active(True)
             if a == "hazards":
@@ -802,7 +814,7 @@ class Tour:
         if env("TD_TOUR_CX"):
             steps += [("connector", k, None) for k in (env("TD_TOUR_CX").split(",") if env("TD_TOUR_CX") != "1" else ("nothing", "connect", "Everything", "settings", "heard", "Plain", "Receiver", "None", "list", "who", "have", "tap", "stop", "stop map", "hold", "marks", "distress", "distress map"))]
         if env("TD_TOUR_PARTS"):
-            steps += [("part", k, None) for k in ("you", "maps", "sound", "warnings", "hazards", "hazards keys", "credits", "version", "version new", "coast", "coast fax", "saved", "answer", "wrong", "wrong lightning", "book") if env("TD_TOUR_PARTS") == "1" or k in env("TD_TOUR_PARTS").split(",")]
+            steps += [("part", k, None) for k in ("needed", "you", "you others", "maps", "sound", "warnings", "hazards", "hazards keys", "credits", "version", "version new", "coast", "coast fax", "saved", "answer", "wrong", "wrong lightning", "book") if env("TD_TOUR_PARTS") == "1" or k in env("TD_TOUR_PARTS").split(",")]
         if env("TD_TOUR_ASK"):
             steps += [("ask", "q", env("TD_TOUR_ASK"))] + [("wait", i, None) for i in range(5)]
         if env("TD_TOUR_ALARM"):

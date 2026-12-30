@@ -81,6 +81,33 @@ def test_ais_survives_garbage():
     assert wait_for(lambda: 477553000 in s.ships), "reception ended after a bad message"
 
 
+def test_strangers_on_the_network():
+    """Ship reports and WSJT-X's contacts from another computer count only when somebody allowed it; the device's own programs always do."""
+    import doors
+    assert doors.own("127.0.0.1") and doors.own("127.0.0.53") and doors.own("::1") and not doors.own("192.0.2.7") and not doors.own("what")
+    doors.TRIED.clear()
+    assert doors.welcome("ships", "127.0.0.1", {}) and doors.words() == ""
+    assert not doors.welcome("ships", "192.0.2.7", {}) and doors.words() == "192.0.2.7 sends ship reports"
+    assert not doors.welcome("wsjtx", "192.0.2.8", {"others_feed": False}) and doors.words() == "192.0.2.7 sends ship reports, 192.0.2.8 sends what WSJT-X hears"
+    assert doors.welcome("ships", "192.0.2.7", {"others_feed": True})
+    keep, doors.own = doors.own, lambda _a: False
+    try:
+        s = feeds.Ships(App())
+        s.UDP_PORT = free_port()
+        threading.Thread(target=s.udp_loop, daemon=True).start()
+        out, good = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), b"!AIVDM,1,1,,B,177KQJ5000G?tO`K>RA1wUbN0TKH,0*5C"
+        time.sleep(0.2)
+        out.sendto(good, ("127.0.0.1", s.UDP_PORT))
+        time.sleep(0.3)
+        assert not s.ships
+        s.app.settings = {"others_feed": True}
+        out.sendto(good, ("127.0.0.1", s.UDP_PORT))
+        assert wait_for(lambda: 477553000 in s.ships)
+    finally:
+        doors.own = keep
+        doors.TRIED.clear()
+
+
 def free_port():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.bind(("127.0.0.1", 0))

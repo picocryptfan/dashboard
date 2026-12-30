@@ -99,8 +99,8 @@ class HereMaps:
         threading.Thread(target=work, daemon=True).start()
 
     def he_show_key(self):
-        """Not while directions are given, beside another panel on a phone, or above the hours of the weather map: no room, and other worries."""
-        on = bool(self.he_name and self.he_rows and self.cm_now != "here" and not self.guiding and not self.cm_ruler.get_visible() and not (self.ph_on and self.cm_now))
+        """Not while directions are given or somebody is overboard, beside another panel on a phone, or above the hours of the weather map: no room, and other worries."""
+        on = bool(self.he_name and self.he_rows and self.cm_now != "here" and not self.guiding and not self.nav.mob and not self.cm_ruler.get_visible() and not (self.ph_on and self.cm_now))
         if on:
             base = self.state.get("base", "street")
             words, mine = mapstate.words(self.he_rows, base), mapstate.that_matter(self.he_rows, base)

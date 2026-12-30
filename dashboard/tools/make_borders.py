@@ -61,6 +61,19 @@ def main(folder, out):
                     starts.append(n)
                     pts.append(q)
                     n += len(q)
+    ours = [(v[1][0] - 2, v[1][1] - 3, v[1][2] + 2, v[1][3] + 3) for all_ in regions.groups().values() for v in all_.values()]
+    codes = {v[0] for v in regions.COUNTRIES.values()} | {"US", "CA"}
+    for r, g in countries:                          # the neighbours that aren't in the list, under no name: their land is nobody's sea
+        if r["ISO_A2_EH"] in codes:
+            continue
+        for p in g:
+            (w1, s1), (e1, n1) = p.min(axis=0), p.max(axis=0)
+            if area(p) > 0.02 and any(w1 < e and e1 > w and s1 < n0 and n1 > s for s, w, n0, e in ours):
+                q = thin(p, 0.02).astype("<f4")
+                names.append("")
+                starts.append(n)
+                pts.append(q)
+                n += len(q)
     np.savez_compressed(out, names=np.array(names), starts=np.array([*starts, n], "<i4"), points=np.concatenate(pts))
     print(len(set(names)), "regions,", len(names), "outlines,", n, "points,", os.path.getsize(out), "bytes")
 

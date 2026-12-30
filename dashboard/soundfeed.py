@@ -19,6 +19,7 @@ class SoundFeed:
     def __init__(self, command, radio, flat=False):
         self.command, self.radio, self.flat = command, radio, flat
         self.parts, self.came, self.proc, self.rate, self.done = [], threading.Condition(), None, 0, False
+        self.broke = False                      # the program ended while there was still sound for it
         threading.Thread(target=self.run, daemon=True).start()
 
     def put(self, m):
@@ -45,7 +46,7 @@ class SoundFeed:
                 self.proc.stdin.write(data)
                 self.proc.stdin.flush()
             except OSError:
-                self.done = True
+                self.done = self.broke = True
         self.close()
 
     def close(self):

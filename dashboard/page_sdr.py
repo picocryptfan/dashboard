@@ -1055,6 +1055,8 @@ class SdrPage(SdrTools):
         self.show_radio_choices(self.radios_there(devs))
         self.mal_row.set_visible("malachite" in devs)
         if self.flat_feed and self.flat_feed.over():
+            if self.flat_feed.broke:
+                self.toast(f"The program that decodes {'ships' if self.flat_job == 'ships' else 'APRS'} stopped by itself. It may not work on this computer.")
             self.flat_end()
         if self.flat_feed and st[0] in ("off", "idle") and not self.sdr_changing:
             self._sdr_job_updating = True

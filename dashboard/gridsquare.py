@@ -130,6 +130,10 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
         units.use(self.state)
         self.state_saved = json.dumps(self.state)
         self.settings = store.read_json(SETTINGS, {}, precious=True)
+        if self.testing:                    # nor who they are, whom they talked to and what they wrote down
+            for k in ("callsign", "contact", "my_park", "boat_name", "boat_call", "boat_mmsi"):
+                self.settings.pop(k, None)
+        nobody = os.path.join(os.environ["TD_TOUR"], "nobody.db") if self.testing else None         # not there: an empty one in memory
         if not self.settings.get("callsign"):
             self.settings["callsign"] = "N0CALL"  # generic placeholder until the user sets theirs
         defaults = (("grid", True), ("spots", True), ("paths", True), ("heat", False), ("psk", True),
@@ -137,7 +141,7 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
                     ("tides", True), ("seamark", False), ("radar", False), ("lightning", False), ("wxmap", False),
                     ("aprs", False), ("waypoints", True), ("hillshade", False), ("contours", False), ("slope", False), ("rings", False), ("ruler", True), ("reach", False), *((k, k == "lanes") for k in datalayers.FROM), ("areas", True), ("hazards", True), ("path", True), ("mine", True), ("mesh", True), ("sats", False), ("sondes", True))
         self.layers = {k: self.state.get(f"layer_{k}", d) for k, d in defaults}
-        self.db = radio.SpotDB()
+        self.db = radio.SpotDB(nobody)
         self.db_seen = -1
         try:
             self.wmm = WMM()
@@ -149,7 +153,7 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
         self.forecast = wxgrid.Forecast(self)
         self.wx_reports = []        # weather measured nearby, received by radio
         self.nav = nav.Nav(self)
-        self.logbook = logbook.Logbook(self)
+        self.logbook = logbook.Logbook(self, nobody)
         self.logbook.on_change = lambda: GLib.idle_add(self.on_log_change)
         self.init_gps()
         self.init_prop()
@@ -323,7 +327,7 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
         if not self.testing:            # the test run makes up its own positions
             GPS(self.on_gps).start()
         self.start_gps()
-        wl = radio.WSJTXListener(self.db, self.on_listener)
+        wl = radio.WSJTXListener(self.db, self.on_listener, self.settings)
         jl = radio.JS8Listener(self.db, self.on_listener)
         wl.on_log = jl.on_log = lambda adif, src: self.logbook.add_adif(adif, src)
         wl.start()
@@ -339,10 +343,10 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
         self.weather = wx.Weather(self)
         self.sattrack = sats.Tracker(self)
         self.mesh = mesh.Mesh(self)
-        for t in (self.aircraft, self.ships, self.pota, self.tides, self.rig, self.aprs, self.weather,
-                  self.sattrack, self.mesh, self.forecast, self.reports):
+        live = (self.aircraft, self.ships, self.pota, self.aprs)        # run by volunteers: not asked by every test
+        for t in (self.tides, self.rig, self.weather, self.sattrack, self.mesh, self.forecast, self.reports, *(live if not self.testing or os.environ.get("TD_TOUR_LIVE") else ())):
             t.start()
-        last = store.read_json(f"{CACHE}/psk_last.json", {})
+        last = store.read_json(f"{CACHE}/psk_last.json", {}) if not self.testing else {}
         self.psk_reports = last.get("reports", [])
         self.psk_target = last.get("target")
         self.map.request_render()

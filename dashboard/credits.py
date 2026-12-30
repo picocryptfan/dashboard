@@ -11,7 +11,7 @@ _CREDITS = (
         ("Businesses", "Overture Maps Foundation, OpenStreetMap contributors", ""),
         ("Coast stations, NAVTEX and marine broadcasts", "Radio Aids to Marine Navigation 2026, Canadian Coast Guard", "Crown copyright; facts from it, not an official version"),
         ("Weather fax stations", "Worldwide Marine Radiofacsimile Broadcast Schedules, National Weather Service", "public domain"),
-        ("Diesel and propane", "OpenStreetMap contributors; Alternative Fuels Data Center, US Department of Energy, with Natural Resources Canada", "ODbL; public domain"),
+        ("Diesel and propane", "OpenStreetMap contributors; Alternative Fuels Data Center, US Department of Energy, with Natural Resources Canada (Canada and the United States)", "ODbL; public domain"),
         ("Topographic sheets", "Natural Resources Canada, Toporama", OGL),
         ("Borders of provinces, states and countries", "Natural Earth", "Public domain"),
         ("Crown land", "Ontario, Quebec, Nova Scotia, New Brunswick, Manitoba, Saskatchewan, Alberta, British Columbia, the territories", "Contains information licensed under their Open Government Licences; Quebec: CC BY 4.0"),

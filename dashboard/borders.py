@@ -9,11 +9,12 @@ import regions
 
 FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "given", "borders.npz")
 SEA_KM = 200                                # farther out it is nobody's
+ROUGH_KM = 2                                # so far the borders here are off the real ones
 
 
 @functools.lru_cache(1)
 def outlines():
-    """{region: [(points as lon and lat, (west, south, east, north)), …]}"""
+    """{region: [(points as lon and lat, (west, south, east, north)), …]}; "": the land of neighbours that aren't in the list"""
     with np.load(FILE) as d:
         names, starts, pts = d["names"], d["starts"], d["points"].astype(float)
     out = {}
@@ -59,4 +60,6 @@ def region_at(lat, lon):
         km = km_to(p, lat, lon)
         if km < best:
             best, whose = km, name
+    if whose and best > ROUGH_KM and any(w <= lon <= e and s <= lat <= n and inside(p, lat, lon) for p, (w, s, e, n) in all_.get("", ())):
+        return None                         # a neighbour's land: Mexico, Greenland, Morocco …
     return whose

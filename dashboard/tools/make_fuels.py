@@ -1,13 +1,16 @@
-"""fuels.json: which stations of Canada are known to sell diesel, and who fills propane cylinders. Made by hand now and then, not by the dashboard:
-the map server allows single queries, not programs that ask it again and again.
+"""fuels.json: which stations of Canada are known to sell diesel, and who fills propane cylinders; given/fuels-us.json.xz: the same for the United States.
+Made by hand now and then, not by the dashboard: the map server allows single queries, not programs that ask it again and again.
 
   python3 -I make_fuels.py osm.json lpg.json ../fuels.json
+  python3 -I make_fuels.py osm.json lpg.json ../given/fuels-us.json.xz        (United States: for them only the stations that have fuel:diesel, fuel:HGV_diesel, fuel:propane or fuel:lpg)
 osm.json: all amenity=fuel and shop=gas of a country with their tags, asked once at overpass-api.de (OpenStreetMap contributors, ODbL)
 lpg.json: api/alt-fuel-stations/v1.json?fuel_type=LPG&country=CA&status=E&access=public at developer.nlr.gov (US Department of Energy with Natural Resources Canada)
 
-An entry: [lat, lon, marks, name, address, phone, hours]. marks: d sells diesel, n doesn't, p fills propane cylinders or tanks
+An entry: [lat, lon, marks, name, address, phone, hours]; in the American file only the first three where no propane is filled. marks: d sells diesel, n doesn't, p fills propane cylinders or tanks
 """
 import json
+import lzma
+import os
 import sys
 
 osm, lpg, out = sys.argv[1:4]
@@ -27,6 +30,11 @@ for s in json.load(open(lpg))["fuel_stations"]:
         hours = ("Call first. " + hours).strip()
     rows.append([round(s["latitude"], 5), round(s["longitude"], 5), "p", s["station_name"], where, (s["station_phone"] or "").split(" ")[0], hours[:120]])
 rows.sort()
-with open(out, "w") as f:
-    f.write("[" + ",\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "]\n")
+if out.endswith(".xz"):                     # the question to the map was a box: only what lies in the country itself
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    import borders
+    import regions
+    rows = [r if "p" in r[2] else r[:3] for r in rows if borders.region_at(*r[:2]) in regions.STATES]
+with (lzma.open(out, "wt", encoding="utf8", preset=9) if out.endswith(".xz") else open(out, "w")) as f:
+    f.write("[" + ",\n".join(json.dumps(r, ensure_ascii=False, separators=(",", ":") if out.endswith(".xz") else None) for r in rows) + "]\n")
 print(len(rows), "stations;", {m: sum(m in r[2] for r in rows) for m in "dnp"})

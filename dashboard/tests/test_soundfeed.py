@@ -132,6 +132,20 @@ def test_ends():
     assert gone.over() and soundfeed.SoundFeed(lambda _r: ["cat"], types.SimpleNamespace(status="ended", about={})).over()
 
 
+def test_a_program_that_crashes():
+    """It is over, and known to be the program's fault; switched off by a person or by the radio it isn't."""
+    for command, broke in ((["true"], True), (["sh", "-c", "kill -ABRT $$"], True), (["cat"], False)):
+        feed = soundfeed.SoundFeed(lambda _r, c=command: c, RADIO, flat=True)
+        until = time.monotonic() + 4
+        while not feed.done and time.monotonic() < until and (broke or time.monotonic() < until - 3):
+            feed.put({"rate": 48000, "flat": True, "data": base64.b64encode(bytes(9600)).decode()})
+            time.sleep(0.02)
+        assert (feed.done, feed.broke, feed.over()) == (broke, broke, broke), command
+        feed.end()
+        time.sleep(0.1)
+        assert feed.broke == broke, command
+
+
 def test_who():
     radios.connected.update(cx1="Flat One", cx2="Plain")
     radios.flat.add("cx1")

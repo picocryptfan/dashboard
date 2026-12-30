@@ -23,7 +23,7 @@ part here timeout 80 python3 tests/test_here.py &
 # four at a time: there are four processor threads, and with more the time limits would mean nothing
 export OUT; export -f part
 printf '%s\n' hazards tracks sigid sigmarks auto_light backup backup_names mesh_port radios rounds tips lastheard blackbox marine_route rocks overhead sealanes departure newcomer propagation gps motion areas look logic nav_logic anchor \
-    desk connectors soundfeed borders mapstate hamlib_connector posfrom onelog logcases falling heard sleepguard busy connect_page ownpage meshcore sources first_touch names names_once update conn_help phonegps coast_radio voice fuel answers dashcam units glide resume chart measure rewind azimuth doppler feeds sdr bigtiles marine_feed towns crashnote malachite malachite_connector books packs libraries players programs world setup gpsfind | xargs -P 4 -I{} bash -c 'part {} timeout 120 tests/no_net.sh python3 tests/test_{}.py'
+    desk connectors soundfeed borders mapstate hamlib_connector posfrom onelog logcases falling heard sleepguard busy connect_page ownpage meshcore sources first_touch names names_once update conn_help phonegps coast_radio voice fuel answers dashcam units glide resume chart measure unworked rewind azimuth doppler feeds sdr bigtiles marine_feed towns crashnote malachite malachite_connector books packs libraries players programs world setup gpsfind | xargs -P 4 -I{} bash -c 'part {} timeout 120 tests/no_net.sh python3 tests/test_{}.py'
 wait
 # these two hold what a finger waits for to tenths of a second: alone, or they would measure the other tests
 for t in; do part "$t" timeout 120 tests/no_net.sh python3 "tests/test_$t.py"; done

@@ -21,7 +21,8 @@ def test_places():
 
 def test_at_sea():
     """The nearest shore counts; far out, and where the list has no region, there is none."""
-    for lat, lon, want in ((43.45, -79.30, ("Ontario",)), (59.0, -93.9, ("Manitoba",)), (49.35, -123.9, ("British Columbia",)), (37.75, -122.9, ("California",)), (58.6, 4.6, ("Norway",)), (43.0, -45.0, (None,)), (35.7, 139.7, (None,)), (-33.9, 151.2, (None,))):
+    for lat, lon, want in ((43.45, -79.30, ("Ontario",)), (59.0, -93.9, ("Manitoba",)), (49.35, -123.9, ("British Columbia",)), (37.75, -122.9, ("California",)), (58.6, 4.6, ("Norway",)), (43.0, -45.0, (None,)), (35.7, 139.7, (None,)), (-33.9, 151.2, (None,)),
+                           (25.39, -100.12, (None,)), (32.52, -117.02, (None,)), (32.72, -117.16, ("California",)), (35.77, -5.80, (None,)), (36.14, -5.45, ("Spain",)), (69.0, -50.0, (None,)), (59.93, 30.33, (None,)), (36.80, 10.18, (None,)), (25.9, -97.5, ("Texas",))):
         assert borders.region_at(lat, lon) in want, (lat, lon, borders.region_at(lat, lon))
 
 
