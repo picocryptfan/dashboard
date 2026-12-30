@@ -831,7 +831,7 @@ class Tour:
         if env("TD_TOUR_SEARCH"):
             steps += [("search", i, t) for i, t in enumerate(env("TD_TOUR_SEARCH").split("|"))]
         if env("TD_TOUR_HAZARDS"):          # 1, or some of them: shoal,shoal2
-            steps += [("hazard", k, None) for k in ("pick", "shallow", "around", "shoal", "shoal2", "rocks", "bridges", "lanes", "leave", "ahead", "low", "here", "here2", "here3", "list", "quebec", "warning", "ships", "notice", "harbour") if env("TD_TOUR_HAZARDS") == "1" or k in env("TD_TOUR_HAZARDS").split(",")]
+            steps += [("hazard", k, None) for k in ("pick", "shallow", "around", "shoal", "shoal2", "noway", "unsure", "rocks", "bridges", "lanes", "leave", "ahead", "low", "here", "here2", "here3", "list", "quebec", "warning", "ships", "notice", "harbour") if env("TD_TOUR_HAZARDS") == "1" or k in env("TD_TOUR_HAZARDS").split(",")]
         if env("TD_TOUR_HAZARDS") == "here-steps":
             steps.append(("hazard", "here-steps", None))
         if env("TD_TOUR_PROP"):
@@ -1400,6 +1400,20 @@ class Tour:
             r.update(shoal={"at": (43.6150, -79.3500), "least": 2, "km": 0.5}, note="", dest=(43.5930, -79.2600))
             app.route_n += 1
             app.route_done(r, "", app.route_n)
+            app.list_btn.set_active(False)
+            app.select(43.5930, -79.2600)
+        elif what in ("noway", "unsure"):           # the longest things that a boat route can say
+            app.settings.update(draft_m=2.1, keel_m=1.5)
+            app.set_base("marine")
+            app.select(43.5930, -79.2600)
+            r, err = app.water_route(self.pos, (43.5930, -79.2600), 0.0) if what == "unsure" else (
+                None, "No water route found: the coastline has a way, but on the saved charts it dries at low tide, is land, or is narrower than the map detail.")
+            if r:
+                r.update(dest=(43.5930, -79.2600), note=" · passes close to shore · 12 ft of water or more on the chart, away from the harbours · for 14.6 nmi the saved charts are too rough "
+                         "to tell the depth · for 0.6 nmi no depth is known · for 3.2 nmi single rocks and wrecks aren't known · the start is 1.0 km from open water and the "
+                         "destination is 0.9 km from open water: the chart has land or drying flats there, that part isn't checked")
+            app.route_n += 1
+            app.route_done(r, err, app.route_n)
             app.list_btn.set_active(False)
             app.select(43.5930, -79.2600)
         elif what == "list":

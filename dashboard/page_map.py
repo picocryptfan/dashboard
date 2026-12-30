@@ -1238,7 +1238,20 @@ class MapPage:
             return
         self.toast({"marine": "Working out a water route…",
                     "trail": "Finding a trail/footpath route offline…"}.get(kind, "Calculating road route offline…"))
-        self.find_route(kind, a, b, lambda r, err: self.route_done(r, err, n))
+        working = [True]
+
+        def done(r, err):
+            working.clear()
+            self.route_done(r, err, n)
+
+        def still():
+            if working and n == self.route_n:
+                self.toast("Still working out the water route…")
+                return True
+            return False
+        if kind == "marine":                # around a cape, or with charts that have to be fetched first, it can take a minute
+            GLib.timeout_add_seconds(9, still)
+        self.find_route(kind, a, b, done)
 
     def way_wanted(self):
         """How to go there: the map that is open decides."""

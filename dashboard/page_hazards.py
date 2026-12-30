@@ -344,7 +344,7 @@ class HazardPage:
             more = (marine.get_depths_along(chart.fetcher, r["shape"], until - time.monotonic()), marine.get_rocks_along(r["shape"], until - time.monotonic()),
                     marine.get_overhead(r["shape"], max(5, min(15, until - time.monotonic()))))
             if any(more):
-                r, err = marine.route(chart, a, b, decl, need, air=air)
+                r, err = marine.route(chart, a, b, decl, need, air=air, again=r)
                 if r and more[2] and marine.get_overhead(r["shape"], max(0, until - time.monotonic())):         # it may go another way now, under other bridges
                     r["over"] = overhead.crossed(r["shape"], r["bridges"], air, 2.2 * r["cell_m"])
         if not r:
@@ -357,7 +357,7 @@ class HazardPage:
             return [h for h, _km in self.hazards.on_route(r["shape"], now, "boat", marine.KEEP_OFF_M * 0.9, dangers)]
         first = met(r)
         if first:
-            other, _err = marine.route(self.map.renderer, a, b, decl, need, dangers, air)
+            other, _err = marine.route(self.map.renderer, a, b, decl, need, dangers, air, r)
             if other:
                 still = {id(h) for h in met(other)}
                 r = other

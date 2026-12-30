@@ -23,6 +23,10 @@ from geo import dist_bearing, tile_x, tile_y
 
 MAX_CELLS = 1300         # grid side limit (cells)
 MIN_CELL_M = 20          # finest grid resolution
+HARBOUR_CELL_M = 6       # and near the start and the end, when a harbour's entrance is too narrow for that
+WIDER = 0.35, 1.3, 4.0    # how much farther than the straight way there is looked, in parts of it: around a cape it can take a lot
+WIDEST_KM = 350
+WAY_OUT_M = 20_000       # as far as such a way out of a harbour, a cove or a river may be
 SHORE_BUFFER_M = 60      # keep this far off the shoreline when possible
 KEEP_OFF_M = 100         # and this far off reported dangers
 SNAP_MOST_M = 3000       # a start or end farther from the water than this has no water route
@@ -91,6 +95,7 @@ DEPTH_COLOURS = [((221, 241, 238), 1), ((190, 222, 235), 2), ((158, 206, 252), 3
 US_COLOURS = [((255, 255, 255), 6), ((221, 234, 247), 7), ((209, 221, 239), 8), ((175, 205, 225), 9), ((214, 219, 201), 10)]          # and the American ones
 DEPTHS = np.array([np.nan, 10, 5, 2, 0, -1, 5.4, 3.6, 1.8, 0, -1], np.float32)
 AS_CHART = np.array([0, 1, 3, 3, 4, 5, 1, 3, 3, 4, 5], np.uint8)
+COARSE_LAND = 7          # a coarse chart has land where the coastline has water: whole coves and sounds, so neither land nor a known depth
 FINE_Z = 13
 EXACT_Z = {"chs": 15, "depths": FINE_Z, "depths_us": FINE_Z}     # from this zoom on the server draws the harbour charts, if there are any (rocks.how_good)
 WHOSE = {"chs": "CA", "depths": "CA", "depths_us": "US"}
@@ -283,7 +288,7 @@ def _water(renderer, lat, lon):
 def _together(chart, exact, own, fine):
     """What the map's picture and the picture of depths tell together: (class, least depth at lowest tide, whether that is only a promise).
     exact, fine: whether each of them is from a harbour chart here."""
-    known = (own > 0) & (chart != 6)
+    known = (own > 0) & ~((chart == 6) & exact)         # a coarse map fills whole harbours with land; the picture of depths leaves land empty
     least = np.where(known & ~((own == 1) & (chart == 1)), DEPTHS[own], PROMISED[chart])
     strip = (chart == 4) & ~exact           # "from 0 m on", and maybe down to 20
     rough = np.where(known, ~fine & ~(DEPTHS[own] < 0), (chart == 3) | strip)
@@ -462,25 +467,45 @@ def _simplify(line):
 
 def _ends(water, cells, cw, ch):
     """The nearest water cells to the start and the end that are joined by water, and how far they were moved (m).
-    Each on its own could land in a basin or pond without a way out. None: no water, or something is between them."""
+    Each on its own could land in a basin or pond without a way out: [((cell, m), (cell, m), whether that is near enough, the
+    cells of that water)] for each water, the nearest first."""
     parts, n = ndimage.label(water)
     if not n:
-        return None
+        return []
     big = np.argsort(np.bincount(parts.ravel())[1:])[::-1][:12] + 1
-    best, near = None, [math.inf, math.inf]
+    out, near = [], [math.inf, math.inf]
     for k in big:
-        ys, xs = np.nonzero(parts == k)
+        body = parts == k
+        ys, xs = np.nonzero(body)
         got = []
         for cy, cx in cells:
             d = np.hypot((ys - cy) * ch, (xs - cx) * cw)
             i = int(d.argmin())
             got.append(((int(ys[i]), int(xs[i])), float(d[i])))
         near = [min(m, g[1]) for m, g in zip(near, got)]
-        if best is None or sum(g[1] for g in got) < sum(g[1] for g in best):
-            best = got
-    if any(g[1] > max(SNAP_MOST_M, 2 * cw) or g[1] > m + 500 for g, m in zip(best, near)):
-        return None
-    return best
+        out.append((got, body))
+    out.sort(key=lambda x: x[0][0][1] + x[0][1][1])
+    return [(*got, all(g[1] <= max(SNAP_MOST_M, 2 * cw) and g[1] <= m + 500 for g, m in zip(got, near)), body) for got, body in out]
+
+
+def _goes_on(water, cells, cw, ch):
+    """Whether the water that is nearest to each of these cells goes on beyond the grid."""
+    parts, _n = ndimage.label(water)
+    edge = np.unique(np.concatenate([parts[0], parts[-1], parts[:, 0], parts[:, -1]]))
+    on = np.isin(parts, edge[edge > 0])
+    if not on.any():
+        return False
+    return all(_nearest(on, c, cw, ch)[1] <= _nearest(water, c, cw, ch)[1] + SNAP_MOST_M for c in cells)        # a cove that is too small for the cells counts too
+
+
+def _nearest(which, cell, cw, ch):
+    """(the nearest of these cells to one, how far it is in metres)."""
+    ys, xs = np.nonzero(which)
+    if not len(ys):
+        return cell, math.inf
+    d = np.hypot((ys - cell[0]) * ch, (xs - cell[1]) * cw)
+    i = int(d.argmin())
+    return (int(ys[i]), int(xs[i])), float(d[i])
 
 
 def _bridges(s, w, n, e):
@@ -555,9 +580,10 @@ def _under(pts):
     return [k for i, k in enumerate(out) if i == 0 or k - out[i - 1] > 0.1]       # two roads beside each other: one bridge
 
 
-def _box(a, b):
+def _box(a, b, wider=WIDER[0]):
     """The area that is looked at for a route from a to b: (south, west, north, east)."""
-    pad_km = max(3.0, dist_bearing(*a, *b)[0] * 0.35)
+    far = dist_bearing(*a, *b)[0]
+    pad_km = max(3.0, far * WIDER[0], min(far * wider, WIDEST_KM))
     dlat, dlon = pad_km / 110.57, pad_km / max(111.32 * math.cos(math.radians((a[0] + b[0]) / 2)), 1e-6)
     return min(a[0], b[0]) - dlat, min(a[1], b[1]) - dlon, max(a[0], b[0]) + dlat, max(a[1], b[1]) + dlon
 
@@ -566,6 +592,10 @@ def _cell(s, w, n, e, most, smallest):
     """(size of a cell, width, height) of a box, in metres."""
     width_m, height_m = (e - w) * 111_320 * math.cos(math.radians((s + n) / 2)), (n - s) * 110_570
     return max(smallest, max(width_m, height_m) / most), width_m, height_m
+
+
+def _dry(depth):
+    return (depth == 5) | (depth == 6)
 
 
 def _grid(renderer, s, w, n, e, most, smallest):
@@ -586,54 +616,76 @@ def _grid(renderer, s, w, n, e, most, smallest):
         sys.excepthook(*sys.exc_info())     # then the colours of the map have to do
         own, fine = np.zeros((H, W), np.uint8), np.zeros((H, W), bool)
     depth, least, rough = _together(depth, exact, own, fine)
+    depth[(depth == 6) & ~exact & ~land] = COARSE_LAND
     if (depth > 0).mean() <= 0.2:
         return land, None, None, None, width_m / W, height_m / H
     return land, depth, least, rough, width_m / W, height_m / H
 
 
-def route(renderer, a, b, decl=0.0, need=None, dangers=(), air=None):
-    """See _route(). air: the height of the boat above the water (m): bridges and power lines that are too low for it are no way, unless there is no other."""
-    r, err = _route(renderer, a, b, decl, need, dangers, air)
-    if air and not r:
-        r, err = _route(renderer, a, b, decl, need, dangers, air, True)
-        if not r:
-            r, err = _route(renderer, a, b, decl, need, dangers)
+def route(renderer, a, b, decl=0.0, need=None, dangers=(), air=None, again=None):
+    """See _route(). air: the height of the boat above the water (m): bridges and power lines that are too low for it are no way, unless there is no other.
+    again: the route that was found before, with less knowledge: it isn't looked for again where there was none."""
+    looks = [x for x in WIDER if x >= (again or {}).get("wider", 0)]
+    for boat, low_ok in ((air, False), (air, True), (None, False)) if air else ((None, False),):
+        close = {}
+        for wider in looks:
+            r, err = _route(renderer, a, b, decl, need, dangers, boat, low_ok, wider=wider, close=close)
+            if r or not isinstance(err, Closed) or not err.open:
+                break
+        if r:
+            break
     if r:
-        r.update(air=air, over=overhead.crossed(r["shape"], r["bridges"], air, 2.2 * r["cell_m"]))
+        r.update(air=air, wider=wider, over=overhead.crossed(r["shape"], r["bridges"], air, 2.2 * r["cell_m"]))
     return r, err
 
 
-def _route(renderer, a, b, decl=0.0, need=None, dangers=(), air=None, low_ok=False):
+def _too_low(water, land, box, cw, ch, air, low_ok):
+    """Close the water of a grid under bridges and power lines that are too low for a boat that is air metres high. low_ok: there is no other way."""
+    (s, w, n, e), (H, W), cell = box, land.shape, max(cw, ch)
+    shut, fine = overhead.walls(s, w, n, e, air)
+    if not shut:
+        return
+
+    def drawn(what, core=0.0):
+        return _danger_grid([{**x, "core_m": core} for x in what], s, w, n, e, W, H, cell)
+    # between a bridge and its shore there is no way
+    far, (iy, ix) = ndimage.distance_transform_edt(~land, sampling=(ch, cw), return_indices=True)
+    ends = []
+    for la, lo in {tuple(p) for x in (*shut, *fine) if not x["gap"] for p in x["pts"]}:
+        y, x = int((n - la) / (n - s) * H), int((lo - w) / (e - w) * W)
+        if 0 <= y < H and 0 <= x < W and 0 < far[y, x] <= overhead.BESIDE_M + cell:
+            ends.append({"pts": [(la, lo), (n - (iy[y, x] + 0.5) / H * (n - s), w + (ix[y, x] + 0.5) / W * (e - w))]})
+    if low_ok:          # there is no other way: then under the bridge, and not past its pillars
+        water &= ~(drawn([*ends, *(x for x in (*shut, *fine) if x["gap"])]) & ~drawn([x for x in (*shut, *fine) if not x["gap"]]))
+    else:               # in a wide span not along its edge, and in front of a narrow one the water stays open
+        narrow = [x for x in fine if x["long_m"] < 5 * cell and not x["gap"]]
+        water &= ~((drawn(shut, cell) | drawn(ends) & ~drawn(fine)) & ~drawn(narrow, cell))
+
+
+class Closed(str):
+    """No way was found. open: both ends lie on water that goes on beyond the area that was looked at."""
+    open = False
+
+
+def _route(renderer, a, b, decl=0.0, need=None, dangers=(), air=None, low_ok=False, smallest=MIN_CELL_M, wider=WIDER[0], known=None, close=None):
     """a, b: (lat, lon). need: the water the boat wants, its draft and what should be under the keel (m). dangers: to keep off,
     if there is another way (dicts of hazards.py); the saved rocks and wrecks of the charts come on top. Returns (route dict, error string)."""
     if not renderer.shapes:
         return None, "No offline land data (OSM basemap) found."
+    close = {} if close is None else close          # what was found out about the start and the end: {place: ...}
     direct_km, _ = dist_bearing(*a, *b)
     if direct_km > 1500:
         return None, "Too far for water routing (over 1,500 km). Pick a closer destination."
-    s, w, n, e = _box(a, b)
-    land, depth, least, rough, cw, ch = _grid(renderer, s, w, n, e, MAX_CELLS, MIN_CELL_M)
+    s, w, n, e = known[0] if known else _box(a, b, wider)         # known: the area and its grid, if somebody has just made it
+    land, depth, least, rough, cw, ch = known[1] if known else _grid(renderer, s, w, n, e, MAX_CELLS, smallest)
     H, W = land.shape
     cell = max(cw, ch)
+    coast = land
     if depth is not None:
-        land = land | (depth >= 5)          # charted land and drying flats count as land
+        land = land | _dry(depth)           # charted land and drying flats count as land
     water, want = ~land, need or ANY_BOAT_M
-    shut, fine = overhead.walls(s, w, n, e, air) if air else ((), ())
-    if shut:
-        def drawn(what, core=0.0):
-            return _danger_grid([{**x, "core_m": core} for x in what], s, w, n, e, W, H, cell)
-        # between a bridge and its shore there is no way
-        far, (iy, ix) = ndimage.distance_transform_edt(~land, sampling=(ch, cw), return_indices=True)
-        ends = []
-        for la, lo in {tuple(p) for x in (*shut, *fine) if not x["gap"] for p in x["pts"]}:
-            y, x = int((n - la) / (n - s) * H), int((lo - w) / (e - w) * W)
-            if 0 <= y < H and 0 <= x < W and 0 < far[y, x] <= overhead.BESIDE_M + cell:
-                ends.append({"pts": [(la, lo), (n - (iy[y, x] + 0.5) / H * (n - s), w + (ix[y, x] + 0.5) / W * (e - w))]})
-        if low_ok:          # there is no other way: then under the bridge, and not past its pillars
-            water &= ~(drawn([*ends, *(x for x in (*shut, *fine) if x["gap"])]) & ~drawn([x for x in (*shut, *fine) if not x["gap"]]))
-        else:               # in a wide span not along its edge, and in front of a narrow one the water stays open
-            narrow = [x for x in fine if x["long_m"] < 5 * cell and not x["gap"]]
-            water &= ~((drawn(shut, cell) | drawn(ends) & ~drawn(fine)) & ~drawn(narrow, cell))
+    if air:
+        _too_low(water, land, (s, w, n, e), cw, ch, air, low_ok)
     shore = ndimage.binary_dilation(land, iterations=max(1, round(SHORE_BUFFER_M / cell)))
     stones = rocks.near(s, w, n, e, want)
     danger = _danger_grid([*dangers, *stones], s, w, n, e, W, H, cell)
@@ -650,6 +702,7 @@ def _route(renderer, a, b, decl=0.0, need=None, dangers=(), air=None, low_ok=Fal
             risk[(least < want) & ~unsure] = TOO_SHALLOW
             risk[(least < want) & (least < ANY_BOAT_M) & ~unsure] = VERY_SHALLOW
             risk[(risk == 0) & unsure & (least < ANY_BOAT_M)] = UNSURE
+            risk[(depth == COARSE_LAND) & (risk < TOO_SHALLOW)] = TOO_SHALLOW
         risk[danger] = DANGER
         cost = COST[risk]
         if want > ANY_BOAT_M:
@@ -663,10 +716,73 @@ def _route(renderer, a, b, decl=0.0, need=None, dangers=(), air=None, low_ok=Fal
     def to_cell(lat, lon):
         return (min(H - 1, max(0, int((n - lat) / (n - s) * H))), min(W - 1, max(0, int((lon - w) / (e - w) * W))))
 
-    ends = _ends(water, (to_cell(*a), to_cell(*b)), cw, ch)
+    def place(cell_):
+        return n - (cell_[0] + 0.5) / H * (n - s), w + (cell_[1] + 0.5) / W * (e - w)
+
+    def way_out(p, m, body):
+        """(the way from a berth to the water that the route can use, through what is too narrow for its cells; the cell it leads to), or None."""
+        return next((x for x in (way_out_within(p, m / 1000 + more, more, body) for more in (1, 3)) if x), None)        # most are short
+
+    def way_out_within(p, pad, more, body):
+        key = p, more
+        if not (key in close and pad <= close[key][0] <= pad + 0.7 * more):
+            dlat, dlon = pad / 110.57, pad / (111.32 * math.cos(math.radians(p[0])))
+            near = p[0] - dlat, p[1] - dlon, p[0] + dlat, p[1] + dlon
+            land2, depth2, *_, cw2, ch2 = grid = _grid(renderer, *near, MAX_CELLS, HARBOUR_CELL_M)
+            dry = land2 if depth2 is None else land2 | _dry(depth2)
+            wet = ~dry
+            if air:
+                _too_low(wet, dry, near, cw2, ch2, air, low_ok)
+            at, off = _nearest(wet, (len(wet) // 2, wet.shape[1] // 2), cw2, ch2)
+            parts = ndimage.label(wet)[0] if off <= SNAP_WARN_M else None
+            close[key] = pad, near, grid, parts, at
+        _pad, near, grid, parts, at = close[key]
+        if parts is None:
+            return None
+        (s2, w2, n2, e2), (H2, W2), (cw2, ch2) = near, parts.shape, grid[-2:]
+        ys, xs = np.nonzero(body)               # the middles of the route's cells: which of them can be reached from here?
+        lat, lon = place((ys, xs))
+        y2, x2 = np.floor((n2 - lat) / (n2 - s2) * H2).astype(int), np.floor((lon - w2) / (e2 - w2) * W2).astype(int)
+        inside = (y2 >= 0) & (y2 < H2) & (x2 >= 0) & (x2 < W2)
+        ys, xs, y2, x2 = ys[inside], xs[inside], y2[inside], x2[inside]
+        joined = parts[y2, x2] == parts[at]
+        if not joined.any():
+            return None
+        i = np.where(joined, np.hypot((y2 - H2 // 2) * ch2, (x2 - W2 // 2) * cw2), np.inf).argmin()
+        c = int(ys[i]), int(xs[i])
+        r = _route(renderer, p, place(c), decl, need, dangers, air, low_ok, HARBOUR_CELL_M, known=(near, [x.copy() if isinstance(x, np.ndarray) else x for x in grid]))[0]
+        return (r["shape"], c) if r and not r["over_land"] and r["moved_m"][1] <= 3 * r["cell_m"] else None     # really there, not just across a wall from it
+
+    places = to_cell(*a), to_cell(*b)
+    found, ends, out = _ends(water, places, cw, ch), None, [None, None]
+    if found and found[0][2]:
+        ends = found[0][:2]
+    if smallest == MIN_CELL_M:
+        for *got, _near, body in found[:3]:
+            if any(m > WAY_OUT_M for _c, m in got):
+                continue
+            ways = [None, None]
+            for i, (p, ((y, x), m)) in enumerate(zip((a, b), got)):
+                beside = cell > 2 * MIN_CELL_M and land[max(0, y - 3):y + 4, max(0, x - 3):x + 4].any()        # a large cell can hide a spit
+                if m > 2 * cell or beside:
+                    ways[i] = way_out(p, m, body)
+                    if not ways[i] and not ends:
+                        break                       # no need to look at the other end
+            if ends or all(x or m <= 2 * cell for x, (_c, m) in zip(ways, got)):            # (near enough without: with what was found)
+                ends, out = [(x[1], m) if x else (c, m) for x, (c, m) in zip(ways, got)], [x and x[0] for x in ways]
+                break
+    if smallest == MIN_CELL_M and (not ends or ends[0][0] == ends[1][0]) and _cell(s, w, n, e, MAX_CELLS, HARBOUR_CELL_M)[0] < 0.7 * cell:
+        r, _ = _route(renderer, a, b, decl, need, dangers, air, low_ok, HARBOUR_CELL_M)         # a short trip, in a harbour or through a narrow place
+        if r and max(r["moved_m"]) <= SHORE_BUFFER_M:
+            return r, ""
     if not ends:
-        return None, ("No water route found: the destination may be on land or in a separate lake, or a dam, a lock or a "
-                      "passage narrower than the map detail is in between.")
+        err = Closed("No water route found: the destination may be on land or in a separate lake, or a dam, a lock or a "
+                     "passage narrower than the map detail is in between.")
+        if depth is not None and any(x[2] for x in _ends(~coast, places, cw, ch)):
+            err = Closed("No water route found: the coastline has a way, but on the saved charts it dries at low tide, is land, "
+                         "or is narrower than the map detail.")
+        err.open = _goes_on(water, places, cw, ch)
+        return None, err
     (start, _), (end, _) = ends
     if start == end:
         return None, "Start and destination are in the same spot."
@@ -681,12 +797,15 @@ def _route(renderer, a, b, decl=0.0, need=None, dangers=(), air=None, low_ok=Fal
             cur = pred[cur]
         path = [start, *path[::-1]]
         turns = _simplify(_Straight(water, risk, path, cw, ch, ships))
-        pts = [(n - (path[i][0] + 0.5) / H * (n - s), w + (path[i][1] + 0.5) / W * (e - w)) for i in turns]
-        pts[0], pts[-1] = tuple(a), tuple(b)
+        pts = [place(path[i]) for i in turns]
+        pts = [*(out[0] or [tuple(a)]), *pts[1:-1], *(out[1] or [tuple(b)])[::-1]]
         if depth is None:
             break
         shoal, wide, holes, low = shallowest(renderer, pts, want)       # closer than the cells: every few metres of the finished route
-        if not shoal or not again or not _look_closer(renderer, (s, w, n, e), low, want, least, rough):
+        known = [sum(dist_bearing(*p, *q)[0] for p, q in zip(x, x[1:])) if x else 0 for x in out]            # the ways out have been looked at that closely
+        total = sum(dist_bearing(*p, *q)[0] for p, q in zip(pts, pts[1:]))
+        anew = [x for x in low if known[0] <= x[2] <= total - known[1]]
+        if not shoal or not again or not anew or not _look_closer(renderer, (s, w, n, e), anew, want, least, rough):
             break
     legs = _legs(pts, decl)
     ends_km = np.cumsum([0] + [L["km"] for L in legs])
@@ -700,19 +819,14 @@ def _route(renderer, a, b, decl=0.0, need=None, dangers=(), air=None, low_ok=Fal
     skip = max(3, int(300 / cell))
     mid = tuple(np.asarray(path[skip:-skip]).T) if len(path) > 2 * skip else None
     note = " · passes close to shore" if mid and ((risk[mid] == NEAR_SHORE) & shore[mid]).sum() * cell > 200 else ""
-    if depth is None:
-        note += " · no saved charts here, so depths weren't checked"
-    else:
+    if depth is not None:
         if shoal:
             note += "" if need else " · crosses charted very shallow water"         # the card has a warning of its own for it
         elif not need:
             note += " · avoids drying flats and very shallow water on the saved charts"
         else:
             note += f" · {units.depth(need)} of water or more on the chart, away from the harbours"
-        if need and wide >= 0.1:
-            note += f" · for {wide / NM:.1f} nmi the saved charts are too rough to tell the depth"
-        if need and holes >= 0.1:
-            note += f" · for {holes / NM:.1f} nmi no depth is known"
+    note += _not_known(depth is not None, need, wide, holes)
     lat, lon, km = _samples(pts, 400)
     long = ends_km[-1]
     blind = float((np.gradient(km) * (rocks.how_good(lat, lon) < rocks.FAIR)).sum())
@@ -720,13 +834,23 @@ def _route(renderer, a, b, decl=0.0, need=None, dangers=(), air=None, low_ok=Fal
         note += " · single rocks and wrecks aren't known here"
     elif blind >= 0.2:
         note += f" · for {blind / NM:.1f} nmi single rocks and wrecks aren't known"
-    far = [f"{name} is {m / 1000:.1f} km from open water" for name, (_c, m) in zip(("start", "destination"), ends)
-           if m > max(SNAP_WARN_M, 2 * cell)]
+    moved = [None if way else (m, p, c) for way, (c, m), p in zip(out, ends, places)]
+    moved = [x if x and x[0] > max(SNAP_WARN_M, 2 * cell) else None for x in moved]
+    far = [f"{name} is {x[0] / 1000:.1f} km from open water" for name, x in zip(("start", "destination"), moved) if x]
     if far:
-        note += " · the " + " and the ".join(far) + ": that part crosses land"
+        across = any(coast[tuple(np.rint(np.linspace(x[1], x[2], 2 * max(H, W))).astype(int).T)].any() for x in moved if x)
+        note += " · the " + " and the ".join(far) + (": that part crosses land" if across else ": the chart has land or drying flats there, that part isn't checked")
     return {"shape": pts, "steps": steps, "km": sum(L["km"] for L in legs), "s": 0, "marine": True, "legs": legs,
-            "over_land": far, "cell_m": cell, "note": note, "bridges": _under(pts), "need": need, "shoal": shoal,
+            "over_land": far, "way_out": [bool(x) for x in out], "moved_m": [m for _c, m in ends], "cell_m": cell, "note": note, "bridges": _under(pts), "need": need, "shoal": shoal,
             "rocks": tight, "lanes": sealanes.along(pts)}, ""
+
+
+def _not_known(charted, need, wide, holes):
+    """What a route says about water whose depth the saved charts don't tell. wide, holes: km, see shallowest()."""
+    if not charted:
+        return " · no saved charts here, so depths weren't checked"
+    return ((f" · for {wide / NM:.1f} nmi the saved charts are too rough to tell the depth" if need and wide >= 0.1 else "")
+            + (f" · for {holes / NM:.1f} nmi no depth is known" if holes >= 0.1 else ""))
 
 
 def _legs_at(ends_km, km):
@@ -875,7 +999,7 @@ def planned(pts, decl=0.0, water=False, renderer=None, need=None, air=None):
     With water=True, flags legs that cross land or water that may be too shallow. need: see route()."""
     legs = _legs(pts, decl)
     checked = bool(water and renderer is not None and renderer.shapes)
-    bad, shallow, charted, want = [], [], False, need or ANY_BOAT_M
+    bad, shallow, charted, want, note = [], [], False, need or ANY_BOAT_M, ""
     if checked:
         lat, lon, pad = [p[0] for p in pts], [p[1] for p in pts], 0.01
         s, w, n, e = min(lat) - pad, min(lon) - pad, max(lat) + pad, max(lon) + pad
@@ -889,12 +1013,13 @@ def planned(pts, decl=0.0, water=False, renderer=None, need=None, air=None):
                   & ((1 - t) * L["km"] >= (0.1 if i == len(legs) - 1 else 0))]
             y = ((n - L["from"][0] - (L["to"][0] - L["from"][0]) * t) / (n - s) * H).astype(int).clip(0, H - 1)
             x = ((L["from"][1] + (L["to"][1] - L["from"][1]) * t - w) / (e - w) * W).astype(int).clip(0, W - 1)
-            over = land[y, x] | (charted and depth[y, x] >= 5)
+            over = land[y, x] | (charted and _dry(depth)[y, x])
             if over.sum() >= 2:
                 bad.append(i + 1)
             elif charted and ((least < want) & ~rough & (km >= max(km0, 0.1)) & (km <= min(km0 + L["km"], km[-1] - 0.1))).sum() >= 4:
                 shallow.append(i + 1)
             km0 += L["km"]
+        note = _not_known(charted, need, *shallowest(renderer, pts, want)[1:3])
     tight = rocks.close(rocks.near(min(p[0] for p in pts) - 0.01, min(p[1] for p in pts) - 0.01, max(p[0] for p in pts) + 0.01, max(p[1] for p in pts) + 0.01, want),
                         pts) if water else []
     beside = _legs_at(np.cumsum([0] + [L["km"] for L in legs]), [km for _r, _m, km in tight])
@@ -905,5 +1030,5 @@ def planned(pts, decl=0.0, water=False, renderer=None, need=None, air=None):
               "km": L["km"], "s": 0, "pt": L["from"]} for i, L in enumerate(legs)]
     total, under = sum(L["km"] for L in legs), _under(pts) if water else []
     return {"shape": [tuple(p) for p in pts], "legs": legs, "steps": steps, "km": total, "s": total / 4.0 * 3600,
-            "planned": True, "land_legs": bad, "shallow_legs": shallow, "land_checked": checked, "charted": charted, "need": need, "rocks": tight,
+            "planned": True, "land_legs": bad, "shallow_legs": shallow, "note": note, "land_checked": checked, "charted": charted, "need": need, "rocks": tight,
             "bridges": under, "over": overhead.crossed(pts, under) if water else [], "air": air, "marine" if water else "direct": True}

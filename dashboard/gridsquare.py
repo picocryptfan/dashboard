@@ -52,7 +52,8 @@ from page_prop import PropPage  # noqa: E402
 from page_data import DataLayers  # noqa: E402
 from page_hazards import HazardPage  # noqa: E402
 import datalayers  # noqa: E402
-import units  # noqa: E402
+import units
+import upright
 from rounds import RoundsKeys  # noqa: E402
 from tips import TipsKeys  # noqa: E402
 from page_sdr import SdrPage  # noqa: E402
@@ -244,14 +245,14 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
     def toast(self, text):
         blackbox.note("toast", text=text)
         t = Adw.Toast(title=GLib.markup_escape_text(text), timeout=4 + len(text) // 30)
-        t.set_custom_title(Gtk.Label(label=text, wrap=True, lines=2, ellipsize=3, xalign=0, max_width_chars=52, margin_top=6, margin_bottom=6))       # a long one goes on in a second line
+        t.set_custom_title(Gtk.Label(label=text, wrap=True, lines=6 if upright.phone else 2, ellipsize=3, xalign=0, max_width_chars=21 if upright.phone else 52, margin_top=6, margin_bottom=6))       # a long one goes on in a second line
         self.toasts.add_toast(t)
 
     def offer(self, text, key, go):
         """A message with a key on it, there for half a minute."""
         blackbox.note("offer", text=text)
         t = Adw.Toast(title=GLib.markup_escape_text(text), timeout=30, button_label=key)
-        t.set_custom_title(Gtk.Label(label=text, wrap=True, lines=3, ellipsize=3, xalign=0, max_width_chars=52, margin_top=6, margin_bottom=6))
+        t.set_custom_title(Gtk.Label(label=text, wrap=True, lines=6 if upright.phone else 3, ellipsize=3, xalign=0, max_width_chars=21 if upright.phone else 52, margin_top=6, margin_bottom=6))
         t.connect("button-clicked", lambda _t: go())
         self.toasts.add_toast(t)
 

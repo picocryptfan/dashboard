@@ -174,6 +174,51 @@ def test_what_the_boat_needs():
     assert r["km"] < 120.5
 
 
+def test_a_harbour_that_a_coarse_map_fills_with_land():
+    """Toronto's: land on the coastal chart, water in the picture of depths. On a harbour chart land is land."""
+    def sea(exact):
+        s = Sea(lambda x, y: x > 1e9, lambda x, y: np.where(x < -1500, 6, 3), depths=lambda x, y: np.where((x < -1500) & (y > 1000), 0, 1))
+        chart = marine._chart_grid
+        marine._chart_grid = lambda *a: (chart(*a)[0], np.full(a[-1:-3:-1], exact))
+        return s
+    r = go(sea(False), (-3000, 0), (3000, 0), need=4.5)
+    assert "crosses land" not in r["note"] and len(r["legs"]) == 1, (r["note"], r["shape"])
+    p = along(go(sea(False), (-3000, 0), (-1000, 3000), need=4.5))  # and what the picture leaves empty stays land
+    assert not ((p[:, 0] < -1600) & (p[:, 1] > 1100)).any()
+    r = go(sea(True), (-3000, 0), (3000, 0), need=4.5)
+    assert "start is 1.5 km from open water: the chart has land" in r["note"], r["note"]
+
+
+def test_land_that_only_a_coarse_chart_has():
+    """The coastline has water there: no land, no known depth either, and gone around if there is another way."""
+    def sea(chart, exact, coast=lambda x, y: x > 1e9):
+        s = Sea(coast, chart)
+        real = marine._chart_grid
+        marine._chart_grid = lambda *a: (real(*a)[0], np.full(a[-1:-3:-1], exact))
+        marine._along = lambda r, src, c, z, lat, lon: Sea.line(r.chart if src == "chs" else None, lat, lon, exact)
+        return s
+    bar = lambda x, y: np.where((abs(x) < 400) & (y > -1500), 6, 1)       # noqa: E731
+    p = along(go(sea(bar, False), (-3000, 0), (3000, 0), need=4.5))
+    assert p[abs(p[:, 0]) < 380, 1].max() < -1490
+    r = go(sea(lambda x, y: np.where(abs(x) < 400, 6, 1), False), (-3000, 0), (3000, 0), need=4.5)
+    assert "for 0.4 nmi no depth is known" in r["note"] and "land" not in r["note"] and not r["shoal"], r["note"]
+    r, err = marine.route(sea(lambda x, y: np.where(abs(x) < 400, 6, 1), True), ll(-3000, 0), ll(3000, 0), need=4.5)
+    assert not r and "the coastline has a way, but on the saved charts" in err       # a harbour chart is right about its land
+    r, err = marine.route(sea(lambda x, y: np.full(np.shape(x), 1), True, lambda x, y: abs(x) < 400), ll(-3000, 0), ll(3000, 0), need=4.5)
+    assert not r and "separate lake" in err, err
+    r = go(sea(lambda x, y: np.where(x < -2000, 5, 1), True), (-3000, 0), (3000, 0), need=4.5)
+    assert "start is 1.0 km from open water: the chart has land or drying flats there, that part isn't checked" in r["note"], r["note"]
+    r = go(sea(lambda x, y: np.where(x < -2000, 5, 1), True, lambda x, y: abs(x + 2300) < 100), (-3000, 0), (3000, 0), need=4.5)
+    assert "that part crosses land" in r["note"], r["note"]
+    # a route drawn by hand says the same
+    way = [ll(-3000, 0), ll(3000, 0)]
+    r = marine.planned(way, 0, True, sea(lambda x, y: np.where(abs(x) < 400, 6, 1), False), 4.5)
+    assert r["land_legs"] == [] and "for 0.4 nmi no depth is known" in r["note"], r["note"]
+    assert marine.planned(way, 0, True, sea(lambda x, y: np.where(abs(x) < 400, 6, 1), True), 4.5)["land_legs"] == [1]
+    assert "weren't checked" in marine.planned(way, 0, True, Sea(lambda x, y: x > 1e9), 4.5)["note"]
+    assert marine.planned(way, 0, True, sea(lambda x, y: np.full(np.shape(x), 1), True), 4.5)["note"] == ""
+
+
 def test_around_uncertain_water():
     """One colour for 0 to maybe 20 m, from a rough chart: no alarm, but it is gone around when that costs next to nothing, also after the straightening."""
     def patch(x, y):
@@ -195,12 +240,55 @@ def test_under_a_bridge():
         return np.where((abs(y) > 400) & (abs(x) < 6000) | (abs(x) < 30), 6, 3)
     closed = Sea(land, chart)
     r, err = marine.route(closed, ll(-3000, 0), ll(3000, 0))
-    assert r is None and "in between" in err
+    assert r is None and "the coastline has a way" in err, (r, err)
     sea = Sea(land, chart, [((0, -400), (0, 0)), ((0, 0), (0, 400)), ((25, -400), (25, 400))])
     r = go(sea, (-3000, 0), (3000, 0))
     assert len(r["legs"]) == 1 and len(r["bridges"]) == 1 and abs(r["bridges"][0] - 3) < 0.05, (r["bridges"], len(r["legs"]))
     r = marine.planned([ll(-3000, 0), ll(3000, 0)], 0, True, sea)
     assert not r["land_legs"] and len(r["bridges"]) == 1
+
+
+def test_out_of_a_harbour():
+    """A basin behind a wall, with an entrance that is too narrow for the cells of a long route, or closed."""
+    def land(entrance, thick=160):          # thicker than a cell: the made-up seas don't widen what is thin
+        def at(x, y):
+            wall = (abs(x + 20_000) < 500) & (abs(y) < 500) & ~((abs(x + 20_000) < 500 - thick) & (abs(y) < 500 - thick))
+            return wall & ~((abs(y - 100) < entrance / 2) & (x < -20_000))         # it opens to the far side
+        return at
+    finer = 0
+    for chart in (None, lambda x, y: np.full(np.shape(x), 1)):
+        for wide in (60, 35):
+            sea = Sea(land(wide), chart)
+            for a, b, end in (((-20_000, 0), (40_000, 0), 0), ((40_000, 0), (-20_000, 0), 1), ((-20_000, 0), (-20_200, 1500), 0)):
+                r = go(sea, a, b)
+                p = along(r)
+                assert not r["over_land"] and "crosses land" not in r["note"] and not sea.land(p[:, 0], p[:, 1]).any(), (wide, a, b, r["note"], r["shape"])
+                assert ((abs(p[:, 0] + 20_430) < 40) & (abs(p[:, 1] - 100) < wide / 2)).any()
+                finer += r["way_out"][end]
+                assert not r["way_out"][1 - end]
+        for thick in (160, 250):
+            r, err = marine.route(Sea(land(0, thick), chart), ll(-20_000, 0), ll(40_000, 0))       # shut: never across the wall without a word
+            assert not r and "No water route" in err or "crosses land" in r["note"], (thick, r and r["note"])
+    assert finer >= 4, finer                      # a cell of the long route can fall right into the entrance
+
+
+def test_around_a_cape():
+    """The way around lies outside the area that is looked at first; and a lake is told quickly."""
+    cape = Sea(lambda x, y: (abs(x) < 4000) & (y < 30_000))
+    r = go(cape, (-7000, 0), (7000, 0))
+    p = along(r)
+    assert p[abs(p[:, 0]) < 3900, 1].min() > 29_900 and 60 < r["km"] < 75, (r["km"], r["shape"])
+    looked = []
+    real = marine._land_grid
+    marine._land_grid = lambda *a, **k: (looked.append(a), real(*a, **k))[1]
+    second = go(cape, (-7000, 0), (7000, 0), again=r)               # with more depths: the same way, without looking where there was none
+    assert abs(second["km"] - r["km"]) < 0.5 and len(looked) == 1 and r["wider"] > marine.WIDER[0], len(looked)
+    looked.clear()
+    lake = Sea(lambda x, y: ~((np.hypot(x + 7000, y) < 1500) | (np.hypot(x - 7000, y) < 1500)))
+    real = marine._land_grid
+    marine._land_grid = lambda *a, **k: (looked.append(a), real(*a, **k))[1]
+    r, err = marine.route(lake, ll(-7000, 0), ll(7000, 0))
+    assert not r and "separate lake" in err and isinstance(err, str) and len(looked) <= 6, (r, err, len(looked))
 
 
 def test_planned():
