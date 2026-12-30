@@ -112,10 +112,9 @@ def topo_fraction(box):
 
 def on_the_coast(key):
     """Is this chart tile in one of the areas where the downloader gets all of the sea? (Most lakes have no charts.)"""
-    import chart_fetch
     z, x, y = key
     lat, lon = tile_center(z, x, y)
-    return any(zm and s <= lat <= n and w <= lon <= e for _, (s, w, n, e), zm, _ in chart_fetch.AREAS)
+    return any(zm and s <= lat <= n and w <= lon <= e for _, (s, w, n, e), zm, _ in mapareas.own("CHARTS"))
 
 
 def chart_plan():

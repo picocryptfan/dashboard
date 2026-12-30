@@ -1,4 +1,4 @@
-"""The weather section of the second layout: Forecast, Marine, Tides and light, Warnings. The map of the weather is a layer of the map.
+"""The weather section: Forecast, Marine, Tides and light, Warnings. The map of the weather is a layer of the map.
 
 page_weather.py and page_vhf.py fetch and fill in; here are the pages, and the drawings in this layout's colours.
 """

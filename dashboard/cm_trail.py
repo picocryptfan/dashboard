@@ -1,4 +1,4 @@
-"""On foot, in the second layout: the panel while a trail is followed, and the heights along the way at the bottom of the map."""
+"""On foot: the panel while a trail is followed, and the heights along the way at the bottom of the map."""
 import math
 import threading
 import time

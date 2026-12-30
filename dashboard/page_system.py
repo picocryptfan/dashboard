@@ -129,12 +129,9 @@ class SystemPage:
         self.set_contact.set_text(self.settings.get("contact", ""))
         self.set_kb = Gtk.Switch(active=self.settings.get("auto_keyboard", True), valign=Gtk.Align.CENTER)
         save = button("Save settings", self.on_save_settings, "big accent-btn", "save")
-        look_rows = [] if self.layout == "chart" else [hbox(L("Safe start", "body", wrap=False, width_chars=12), button("Start as usual", self.start_as_usual))]
-        if self.layout == "chart":
-            colours = toggle_group([("light", "Day"), ("dark", "Night"), ("auto", "By the sun")], self.state.get("map_colours", "auto"),
-                                   lambda k: self.set_look("map_colours", k))
-            look_rows.append(hbox(L("Colours", "body", wrap=False, width_chars=12), colours))
-        g.attach(card("Settings", *look_rows,
+        colours = toggle_group([("light", "Day"), ("dark", "Night"), ("auto", "By the sun")], self.state.get("map_colours", "auto"),
+                               lambda k: self.set_look("map_colours", k))
+        g.attach(card("Settings", hbox(L("Colours", "body", wrap=False, width_chars=12), colours),
                       hbox(L("Callsign", "body", wrap=False, width_chars=12), self.set_call),
                       hbox(L("Contact", "body", wrap=False, width_chars=12), self.set_contact),
                       hbox(L("Pop up the keyboard when I tap a text box", "body", hexpand=True), self.set_kb),
@@ -252,7 +249,7 @@ class SystemPage:
         if self.guiding or self.nav.anchor:
             self.show_backup("Not while guiding or on anchor watch.")
             return
-        getattr(self, "cx_unless_busy", lambda then, _w: then())(lambda: self.put_back_now(b), "Go on")          # the safe start has no connected radios
+        self.cx_unless_busy(lambda: self.put_back_now(b), "Go on")
 
     def put_back_now(self, b):
         self.show_backup("Restoring…", busy=True)

@@ -13,45 +13,6 @@ import sats       # noqa: E402
 from run_tests import run_all  # noqa: E402
 
 
-def test_layout_that_does_not_start():
-    """The second layout is given up after two starts that didn't last, so the dashboard always comes up."""
-    import json
-    import tempfile
-
-    import gridsquare
-    import store
-    d = tempfile.mkdtemp()
-    keep = gridsquare.STATE, gridsquare.TRYING, store.READONLY, os.environ.pop("TD_LAYOUT", None)
-    gridsquare.STATE, gridsquare.TRYING, store.READONLY = f"{d}/state.json", f"{d}/tries.json", False
-    try:
-        assert [gridsquare.chosen_layout() for _ in range(4)] == ["chart", "chart", "cards", "cards"], "the safe start after two that didn't last"
-        gridsquare.tries(0)                                             # what a start that lasts leaves behind, and the key "Start as usual"
-        assert gridsquare.chosen_layout() == "chart"
-        with open(gridsquare.TRYING, "w") as f:
-            json.dump({"times": 2, "version": 1}, f)
-        assert gridsquare.chosen_layout() == "chart", "after an update it is tried in the usual way again"
-        # the usual one breaks while it starts: noted, and the program starts again, now with the safe start
-        gridsquare.tries(0)
-        again, hook = [], sys.excepthook
-        app = type("App", (), {"layout": "chart", "testing": False, "start_up": lambda self: 1 / 0})()
-        keep_exec, os.execv, sys.excepthook = os.execv, lambda *a: again.append(a), lambda *a: None
-        try:
-            gridsquare.Dashboard.do_activate(app)
-            assert len(again) == 1 and gridsquare.chosen_layout() == "cards" and "ZeroDivisionError" in store.read_json(gridsquare.TRYING, {})["why"]
-            app.layout = "cards"
-            try:
-                gridsquare.Dashboard.do_activate(app)
-                raise AssertionError("the safe start must not start itself again and again")
-            except ZeroDivisionError:
-                pass
-        finally:
-            os.execv, sys.excepthook = keep_exec, hook
-    finally:
-        gridsquare.STATE, gridsquare.TRYING, store.READONLY = keep[:3]
-        if keep[3]:
-            os.environ["TD_LAYOUT"] = keep[3]
-
-
 def test_every_import_loads():
     """Each outside library the code uses must be installed (removing an unrelated package once took scipy)."""
     import ast

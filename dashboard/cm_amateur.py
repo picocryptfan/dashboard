@@ -1,4 +1,4 @@
-"""The amateur radio section of the second layout: Station, Reports, APRS and mesh, Propagation, Log.
+"""The amateur radio section: Station, Reports, APRS and mesh, Propagation, Log.
 
 page_radio.py, page_prop.py and page_log.py do the work; here each part has a page of its own, with its lists as tables.
 """
@@ -334,11 +334,6 @@ class ChartAmateur:
         long = CYCLES.get(self.cm_ham_mode.get_text(), 15)
         self.cm_cycle.set_text(f"{long - time.time() % long:.0f} s")
         self.cm_cycle_sub.set_text(f"of {long:g}, by the system clock")
-
-    def show_clock(self, now):
-        super().show_clock(now)
-        if self.stack.get_visible_child_name() == "radio":
-            self.cm_show_cycle()
 
     # ------------------------------------------------------------------ Reports
     def reports_page(self):

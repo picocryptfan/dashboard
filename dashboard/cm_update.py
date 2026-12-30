@@ -7,6 +7,7 @@ from gi.repository import GLib, Gtk
 
 import blackbox
 import feeds
+import rescue
 import update
 from ui import L, button, clear, hbox, two_taps, vbox
 
@@ -138,7 +139,7 @@ class UpdatePage:
             self.version_job(f"Fetching and installing {new['version']}…", lambda: update.put_in(update.fetch(new)), f"{new['version']} is installed.")
 
     def version_back(self):
-        self.version_job("Going back…", update.back, "The version before is in place again.")
+        self.version_job("Going back…", rescue.back, "The version before is in place again.")
 
     def daily_version(self):
         """Every hour: whether a day has passed since the last look."""

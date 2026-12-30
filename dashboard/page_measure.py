@@ -71,7 +71,7 @@ class MeasurePage:
     MS_BETWEEN = "  ·  "
 
     def build_measure_bar(self):
-        """The widgets, and the bar of the first layout."""
+        """The widgets, and a bar for them."""
         self.ms_pts, self.ms_held, self.ms_closed, self.ms_steps, self.ms_heights = [], None, False, [], None
         self.ms_add_word, self.ms_seen = "Add point", None
         self.ms_total = L("", "value-m", wrap=False)

@@ -26,7 +26,6 @@ import roadsnap
 import store
 import units
 from geo import dist_bearing, fmt_dm, to_grid
-from icons import FONT
 from ui import L, button, card, face, hbox, icon_button, keyboard_on_focus, scrolled, toggle_group, two_taps, vbox
 
 SYSTEMS = {0: ("GPS", (0.38, 0.65, 0.98)), 1: ("WAAS", (0.98, 0.75, 0.14)), 2: ("Galileo", (0.65, 0.55, 0.98)),
@@ -435,107 +434,6 @@ class GpsPage:
                                   + f" (TCP, NMEA) · {len(sh.clients)} connected")
 
     # ---------------- drawings
-    def draw_sky(self, area, cr, w, h):
-        r = min(w, h) / 2 - 16
-        cx, cy = w / 2, h / 2
-        cr.select_font_face(FONT)
-        cr.set_line_width(1)
-        for el in (0, 30, 60):
-            cr.set_source_rgba(1, 1, 1, 0.22 if el == 0 else 0.12)
-            cr.arc(cx, cy, r * (90 - el) / 90, 0, 2 * math.pi)
-            cr.stroke()
-        cr.set_source_rgba(1, 1, 1, 0.12)
-        cr.move_to(cx - r, cy); cr.line_to(cx + r, cy); cr.move_to(cx, cy - r); cr.line_to(cx, cy + r); cr.stroke()
-        cr.set_font_size(13)
-        cr.set_source_rgba(1, 1, 1, 0.65)
-        for t, x, y in (("N", 0, -r - 4), ("E", r + 9, 5), ("S", 0, r + 14), ("W", -r - 9, 5)):
-            cr.move_to(cx + x - cr.text_extents(t).width / 2, cy + y)
-            cr.show_text(t)
-        sats = [s for s in self.trust.sky.get("list", []) if (s.get("el") or -1) >= 0 and s.get("az") is not None]
-        for s in sorted(sats, key=lambda s: s.get("ss") or 0):
-            a, d = math.radians(s["az"]), r * (90 - s["el"]) / 90
-            x, y = cx + d * math.sin(a), cy - d * math.cos(a)
-            _, col = SYSTEMS.get(s.get("gnssid"), ("", (0.6, 0.6, 0.65)))
-            heard = (s.get("ss") or 0) > 0
-            cr.new_path()                       # the text before left the pen where it ended
-            cr.arc(x, y, 12, 0, 2 * math.pi)
-            if s.get("used"):
-                cr.set_source_rgb(*col)
-                cr.fill()
-            else:
-                cr.set_source_rgba(0.07, 0.09, 0.13, 0.9)
-                cr.fill_preserve()
-                cr.set_source_rgba(*col, 0.9 if heard else 0.35)
-                cr.set_line_width(1.6)
-                cr.stroke()
-            cr.set_source_rgba(*((0.03, 0.05, 0.09) if s.get("used") else (1, 1, 1)), 1 if s.get("used") or heard else 0.45)
-            t = str(prn(s))
-            cr.set_font_size(12 if len(t) < 3 else 10)
-            e = cr.text_extents(t)
-            cr.move_to(x - e.x_advance / 2, y + e.height / 2)
-            cr.show_text(t)
-
-    def draw_bars(self, area, cr, w, h):
-        sats = sorted((s for s in self.trust.sky.get("list", []) if (s.get("ss") or 0) > 0), key=lambda s: -s["ss"])
-        cr.select_font_face(FONT, cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
-        cr.set_font_size(12)
-        base, top = h - 40, 14
-        for v in (20, 40):
-            y = base - (base - top) * v / 50
-            cr.set_source_rgba(1, 1, 1, 0.12)
-            cr.move_to(22, y); cr.line_to(w, y); cr.stroke()
-            cr.set_source_rgba(1, 1, 1, 0.5)
-            cr.move_to(0, y + 4); cr.show_text(str(v))
-        if not sats:
-            cr.set_source_rgba(1, 1, 1, 0.6)
-            cr.set_font_size(14)
-            cr.move_to(28, h / 2 - 10)
-            cr.show_text("No satellite heard. It needs a view of the sky.")
-        n = max(len(sats), 12)
-        step = (w - 26) / n
-        for i, s in enumerate(sats):
-            _, col = SYSTEMS.get(s.get("gnssid"), ("", (0.6, 0.6, 0.65)))
-            x, bh = 26 + i * step, (base - top) * min(s["ss"], 50) / 50
-            cr.rectangle(x + 1, base - bh, step - 3, bh)
-            cr.set_source_rgba(*col, 1 if s.get("used") else 0.35)
-            cr.fill()
-            if step >= 15:
-                cr.set_source_rgba(1, 1, 1, 0.7)
-                cr.set_font_size(11)
-                t = str(prn(s))
-                cr.move_to(x + step / 2 - 1 - cr.text_extents(t).x_advance / 2, base + 13)
-                cr.show_text(t)
-        x = 0
-        cr.set_font_size(12.5)
-        for k in (0, 6, 1):
-            name, col = SYSTEMS[k]
-            cr.set_source_rgb(*col)
-            cr.new_path()
-            cr.arc(x + 5, h - 8, 5, 0, 2 * math.pi); cr.fill()
-            cr.set_source_rgba(1, 1, 1, 0.75)
-            cr.move_to(x + 14, h - 4); cr.show_text(name)
-            x += 26 + cr.text_extents(name).x_advance
-        cr.set_source_rgba(1, 1, 1, 0.55)
-        cr.move_to(x, h - 4); cr.show_text("· pale: heard, not used")
-
-    def draw_noise(self, area, cr, w, h):
-        jam = self.chip.hw.get("jam", 0) / 255
-        y, bh = 12, 10
-        cr.rectangle(0, y, w, bh)
-        cr.set_source_rgba(1, 1, 1, 0.10)
-        cr.fill()
-        g = cairo.LinearGradient(0, 0, w, 0)
-        for p, c in ((0, (0.29, 0.83, 0.6)), (0.6, (0.98, 0.75, 0.14)), (1, (0.95, 0.4, 0.4))):
-            g.add_color_stop_rgb(p, *c)
-        cr.rectangle(0, y, w * jam, bh)
-        cr.set_source(g)
-        cr.fill()
-        if self.trust.jam_usual is not None:            # this tablet's usual value
-            x = w * self.trust.jam_usual / 255
-            cr.set_source_rgba(1, 1, 1, 0.9)
-            cr.rectangle(min(x, w - 2), y - 4, 2, bh + 8)
-            cr.fill()
-
     # ------------------------------------------------------------------ the path behind us
     def on_way_back(self):
         t = self.trace.trip()

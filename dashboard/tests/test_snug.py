@@ -25,19 +25,23 @@ def start(a):
     win.present()
     sizes = [((300, 300), 1.0), ((300, 460), 400 / 460), ((700, 300), 600 / 700), ((660, 500), 0.8), ((-1, -1), 1.0)]
 
-    def step(i=0):
+    def step(i=0, tries=60):
+        """tries: how often it looks again, 50 ms apart; a busy computer draws later, not wrongly."""
         if i:
             want = sizes[i - 1][1]
             ok, r = b.compute_bounds(win)
             hit = win.pick(r.get_x() + r.get_width() / 2, r.get_y() + r.get_height() / 2, Gtk.PickFlags.DEFAULT)
             fits = r.get_x() + r.get_width() <= win.get_width() + 1 and r.get_y() + r.get_height() <= win.get_height() + 1
             if abs(s.scale - want) > 0.01 or not (fits and hit and (hit is b or hit.is_ancestor(b))) or (win.get_width(), win.get_height()) != (600, 400):
+                if tries:
+                    GLib.timeout_add(50, step, i, tries - 1)
+                    return False
                 bad.append((sizes[i - 1], s.scale, fits, hit, win.get_width(), win.get_height()))
         if i == len(sizes):
             a.quit()
             return False
         page.set_size_request(*sizes[i][0])
-        GLib.timeout_add(400, step, i + 1)
+        GLib.timeout_add(100, step, i + 1)
         return False
     GLib.timeout_add(600, step)
 

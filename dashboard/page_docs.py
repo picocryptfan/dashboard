@@ -3,7 +3,7 @@ import glob
 import os
 import urllib.parse
 
-from gi.repository import GLib, Gtk
+from gi.repository import Gtk
 
 import owndocs
 from ui import L, hbox, icon_button, keyboard_on_focus, spawn, vbox
@@ -60,12 +60,6 @@ class DocsPage:
         z = max(0.6, min(2.5, self.web.get_zoom_level() + dz))
         self.web.set_zoom_level(z)
         self.state["docs_zoom"] = z
-
-    def docs_opened(self):
-        if WebKit and not self._docs_loaded:
-            self._docs_loaded = True
-            GLib.timeout_add(300, lambda: (self.web.load_uri(KIWIX + "/"), False)[1])        # first the page, then the browser starts
-        self.refresh_docs()
 
     def on_docs_search(self, *_):
         q = self.docs_search.get_text().strip()

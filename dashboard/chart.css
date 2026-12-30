@@ -1,4 +1,4 @@
-/* The second layout, "Chart and margin" (cm_shell.py). GTK 4.16 or later (CSS variables). One sheet for day and night:
+/* The look "Chart and margin" (cm_shell.py). GTK 4.16 or later (CSS variables). One sheet for day and night:
    the window carries .day or .night; the frame (.frame) turns the same names over to its own dark set. */
 
 /* ---- colours ------------------------------------------------------------------------------------------- */
@@ -158,7 +158,7 @@ window.cm { --window-bg-color:var(--sheet); --window-fg-color:var(--ink); --view
 .cm toast button { color:var(--on-fill); background:none; min-height:46px; padding:0 14px; }
 .cm toast label { font-size:24px; font-weight:600; }
 
-/* ---- what the pages of the first layout are made of, drawn in this one's way: rules instead of cards --------------- */
+/* ---- what the page_ files are made of: rules instead of cards --------------- */
 .cm .page { background:var(--sheet); }
 .cm .card { border:none; border-top:2px solid var(--ink); border-radius:0; box-shadow:none; background:none; padding:7px 0 14px 0; }
 .cm .card-title { font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; color:var(--ink); }

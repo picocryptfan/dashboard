@@ -1,8 +1,7 @@
-"""The second layout, "Chart and margin": the frame around the pages.
+"""The look "Chart and margin": the frame around the pages.
 
-A strip of instruments on top, the six sections below, tabs above a page, and the alarms over everything. It takes the
-place of the page list and the top bar of the first layout (gridsquare.py) and uses the same pages and the same widgets for
-everything that is updated, so each function exists once. Style sheet: chart.css. The design: ~/Documents/dashboard-redesign.
+A strip of instruments on top, the six sections below, tabs above a page, and the alarms over everything. It uses
+the pages and widgets that gridsquare.py and the page_ files make and keep up to date, so each function exists once. Style sheet: chart.css. The design: ~/Documents/dashboard-redesign.
 """
 import math
 import os
@@ -33,7 +32,7 @@ from ui import IconLabel, L, hbox, icon_button, spawn, steady, tabkeys, vbox
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
-SECTIONS = [  # name, word, icon, its tabs: (page, word). The pages are those of the first layout.
+SECTIONS = [  # name, word, icon, its tabs: (page, word). The pages are those of the page_ files.
     ("map", "Map", "map", [("map", "Map")]),
     ("weather", "Weather", "partly_cloudy_day", [("weather", "Forecast"), ("marine", "Marine"), ("tides", "Tides and light"), ("warnings", "Warnings"), ("coast", "Coast radio"), ("wxmap", "Weather map")]),
     ("receiver", "Radio", "radio", [("sdr", "Radio"), ("scan", "Scan"), ("freqs", "Frequencies"), ("signals", "Identify"), ("decode", "Decode"), ("sats", "Satellites"),
@@ -72,7 +71,7 @@ class Tape(Compass):
             Gtk.DrawingArea.queue_draw(self)
 
     def queue_draw(self):
-        """The first layout's dial is drawn after every reading; the tape only when there is something new to see."""
+        """The dial of engine.py is drawn after every reading; the tape only when there is something new to see."""
         self.refresh()
 
     def draw(self, area, cr, w, h):
@@ -131,7 +130,6 @@ class Tape(Compass):
 
 
 class ChartShell:
-    layout = "chart"
 
     # ------------------------------------------------------------------ colours
     def dress(self, win, display):
@@ -201,7 +199,7 @@ class ChartShell:
         return Tape(self)
 
     def build_topbar(self):
-        """The strip. The first layout's names stay, so whoever updates them needs to know nothing about this one."""
+        """The strip. gridsquare.py and the page_ files write into these by their names."""
         self.compass = self.make_compass()
         self.my_grid, self.my_grid_x = L("------", "num", wrap=False), L("", "num height", wrap=False)
         self.my_sub = L("Waiting for GPS", "sm place", wrap=False, ellipsize=3)
@@ -211,7 +209,7 @@ class ChartShell:
         self.chip_net.lbl.set_visible(False)
         self.cm_sats = IconLabel("satellite_alt", "–", "num")
         self.clock_loc, self.clock_utc = L("", "num l", wrap=False), L("", "sm", wrap=False)
-        # written by the first layout's code, shown here in other places
+        # written by gridsquare.py and the page_ files, shown here in other places
         self.hdg_lbl, self.tgt_lbl = L(), IconLabel()
         self.chip_alert, self.chip_gps = Gtk.Button(), Gtk.Button()
 
@@ -448,6 +446,8 @@ class ChartShell:
     def show_clock(self, now):
         self.clock_loc.set_text(time.strftime("%H:%M", time.localtime(now)))
         self.clock_utc.set_text(time.strftime("%H:%MZ", time.gmtime(now)))
+        if self.stack.get_visible_child_name() == "radio":
+            self.cm_show_cycle()
         self.theme()
 
     def show_speed(self, known):
@@ -495,7 +495,7 @@ class ChartShell:
 
 
 def make(Dashboard):
-    """The program with this layout. (A function, because the first layout is the main program and can't be imported twice.)"""
+    """The program with its frame. (A function, because gridsquare.py is the main program and can't be imported twice.)"""
     class ChartDashboard(Connected, ChartShell, PhoneFrame, ChartMap, RadiosPage, ChartRadio, ChartWeather, ChartAmateur, ChartLibrary, ChartTablet, Dashboard):
         pass
     return ChartDashboard

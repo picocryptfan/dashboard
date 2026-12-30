@@ -1,5 +1,5 @@
 """The gas key: the way to a gas station by road, and afterwards back to where we were going. On a trip that is the next one ahead,
-otherwise the nearest (by voice, and in the first layout). The second layout's key lists them to pick from (cm_map.py), and there a
+otherwise the nearest (by voice). The key lists them to pick from (cm_map.py), and there a
 closed one is marked: for now (forgotten after CLOSED_H) or for good.
 
 What to go back to is kept in the route itself (route["fuel"]), so it survives a restart like the route does."""
@@ -149,10 +149,6 @@ class FuelPage:
         self.fuel_busy = True
         self.toast(f"Looking for a {SPOKEN[stop][1]}")
         self.fuel_choices(1, lambda found: self.fuel_found(found[0][:2] if found else None, stop=None if stop == "gas" else stop), stop)
-
-    def open_fuel(self, _kind="gas"):
-        """The list to pick from; the second layout has it."""
-        self.on_gas()
 
     # ------------------------------------------------------------------ closed ones
     def fuel_closed(self):

@@ -22,7 +22,7 @@ def test_no_name_twice():
 
 
 def test_no_page_hides_another():
-    """The pages of the first layout: a function with a name that another page has too would never be called."""
+    """The page_ files: a function with a name that another page has too would never be called."""
     where = {}
     for path in glob.glob(f"{HERE}/page_*.py") + [f"{HERE}/sdr_ui.py"]:
         for cls, body in re.findall(r"^class (\w+)[^\n]*:\n((?:(?:[ ]+[^\n]*)?\n)+)", open(path).read(), re.M):
@@ -34,7 +34,7 @@ def test_no_page_hides_another():
 
 
 def test_no_value_twice():
-    """Two pages of the first layout that keep different things under one name: the later one wins, the other shows nothing."""
+    """Two page_ files that keep different things under one name: the later one wins, the other shows nothing."""
     import ast
     same = {"draft_pts", "highlight", "selected", "sel_kind", "sel_obj", "route", "sim", "trail", "trail_state", "tk", "tk_at", "tk_leg", "psk_reports", "psk_target",
             "speed", "course", "me", "gps_lost",

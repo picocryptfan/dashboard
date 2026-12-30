@@ -399,14 +399,8 @@ class PortaMirror(Gtk.DrawingArea):
 
 
 class SdrPage(SdrTools):
-    # The first layout has one page for all of it; the second one a page for each part (cm_radio.py).
+    # cm_radio.py makes a page for each part.
     SDR_PAGES, TX_PAGE, DECODE_PAGE, PORTAPACK_PAGE = ("sdr",), "sdr", "sdr", "sdr"
-
-    def make_waterfall(self):
-        return Waterfall()
-
-    def make_mirror(self):
-        return PortaMirror(self)
 
     def build_sdr_page(self):
         self.sdr_tools_init()
@@ -753,40 +747,6 @@ class SdrPage(SdrTools):
                                      "(best near airports and under air routes)."))
 
     # ------------------------------------------------------------------ satellites
-    def fill_sats(self, passes):
-        trk = getattr(self, "sattrack", None)
-        if not trk:
-            return
-        if not self.me:
-            self.sat_lbl.set_text("Waiting for a GPS position.")
-            return
-        key = (int(time.time() // 60), round(self.me[0], 1), round(self.me[1], 1), len(trk.sats), len(passes))
-        if key == getattr(self, "_sat_key", None):
-            return
-        self._sat_key = key
-        clear(self.sat_list)
-        now = time.time()
-        for s_, p in passes:
-            name, _id, mhz, mode, note, action = s_.meta
-            live = p["aos"] <= now <= p["los"]
-            when = "NOW" if live else time.strftime("%a %H:%M", time.localtime(p["aos"]))
-            mins = int((p["los"] - p["aos"]) / 60)
-            right = None
-            if action:
-                right = button(None, lambda f=mhz, a=action: (self.go_page("sdr"), self.on_listen(int(f * 1e6), a)),
-                               "big accent-btn" if live else "big", "play_arrow-fill")
-            elif "SatDump" in note:
-                right = button("SatDump", lambda: self.on_decoder_app("satdump-ui"), "big")
-            self.sat_list.append(row(
-                f"<b>{esc(name)}</b>  <span alpha='60%'>{when} · max {p['max_el']:.0f}° · {mins} min</span>",
-                f"{mhz:.3f} MHz {esc(mode)} · rises {self.compass_pt(p['aos_az'])}, sets "
-                f"{self.compass_pt(p['los_az'])} · {esc(note)}", right))
-        self.sat_lbl.set_text(trk.status + " · times are local")
-
-    @staticmethod
-    def compass_pt(az):
-        return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][int((az + 22.5) // 45) % 8]
-
     # ------------------------------------------------------------------ spectrum
     def on_wf_start(self):
         lbl, lo, hi, b = SPECTRUM[self.wf_range.get_selected()]

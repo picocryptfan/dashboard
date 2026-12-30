@@ -56,6 +56,15 @@ def turn(urgent=False):
         time.sleep(wait)
 
 
+def closed():
+    """Whether the servers have shut us out just now. Only a look: asks for no turn and changes nothing."""
+    try:
+        with open(FILE) as f:
+            return time.time() < float(json.load(f)["closed"]) < time.time() + 2 * CLOSED
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def online():
     try:
         socket.create_connection(("1.1.1.1", 443), timeout=5).close()

@@ -1,4 +1,4 @@
-"""The tablet section of the second layout: Status, GPS, Downloads, Settings, Backup.
+"""The tablet section: Status, GPS, Downloads, Settings, Backup.
 
 page_system.py, page_gps.py and page_downloads.py do the work; here each part has a page of its own that fits the screen.
 """
@@ -483,7 +483,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         self.cm_settings = Gtk.Stack(hexpand=True, vexpand=True)
         side, first = vbox(spacing=0, cls="side", width_request=240), None
         parts = (("Look and power", self.settings_look), ("You and your station", self.settings_you), ("Units", self.settings_units), ("Maps and routes", self.settings_maps), ("Sound and voice", self.settings_sound),
-                 ("Warnings", self.settings_warnings), ("Hazard sources", self.settings_hazards), ("Sources and licences", self.settings_credits), ("Version", self.settings_version))
+                 ("Warnings", self.settings_warnings), ("Boat and hazards", self.settings_hazards), ("Sources and licences", self.settings_credits), ("Version", self.settings_version))
         self.cm_set_keys = {}
         for word, make in parts:
             b = Gtk.ToggleButton(child=L(word, wrap=False))
@@ -533,6 +533,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
     def set_unit(self, what, k):
         self.set_state("units", {"far": units.FAR, "height": units.HEIGHT, "sea": units.SEA, what: k})
         units.use(self.state)
+        self.fill_draft()
         self.alt_shown = None
         self.show_speed(bool(self.me) and not self.gps_lost)
         self.map.queue_draw()
@@ -618,9 +619,10 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
                 setting("New grid square", "A note when you cross into the next one", self.g_grids), setting("Area alert", "A circle, a line or any shape: it sounds when you enter or leave", draw)]
 
     def settings_hazards(self):
-        """What the first layout holds in a small window on the map."""
-        for w in (self.hz_status, self.hz_draft, *self.hz_keys.values()):
+        """What page_hazards.py puts in a small window."""
+        for w in (self.hz_status, self.hz_draft, self.hz_keel, *self.hz_keys.values()):
             take(w)
+        self.fill_draft()
         css(self.hz_status, "sm")
         import reports
         rows = self.hz_rows = Gtk.Grid(column_spacing=24, row_spacing=6, column_homogeneous=True, visible=any(e.get_text() for e in self.hz_keys.values()))
@@ -631,14 +633,19 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         rows.bind_property("visible", self.hz_status, "visible", GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.INVERT_BOOLEAN)       # room for them
         more = button("Enter a key", lambda: rows.set_visible(not rows.get_visible()), "key")
         more.set_size_request(220, -1)
-        self.hz_draft.set_size_request(120, -1)
+        for e in (self.hz_draft, self.hz_keel):
+            e.set_size_request(120, -1)
         save = button("Save", self.on_hazard_settings, "key main")
         save.set_halign(Gtk.Align.END)
         save.set_size_request(200, -1)
         self.show_report_sources()
-        return [L("Hazard sources", "title"), vbox(self.hz_status, margin_top=6, margin_bottom=10), setting("Draft of the boat, in metres", "Shallow places on the route are marked with it", self.hz_draft),
+        missing = vbox(L("What is missing", "head", wrap=False), L("Outside Canada there are no closed roads, forest fires, notices for ships, trails or Crown land here. A map without marks doesn't mean a clear way.", "sm"), spacing=0, margin_top=10)
+        rows.bind_property("visible", missing, "visible", GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.INVERT_BOOLEAN)
+        return [L("Boat and hazards", "title"), vbox(self.hz_status, margin_top=6, margin_bottom=10),
+                setting(f"Draft of the boat, in {'feet' if units.HEIGHT == 'ft' else 'metres'}", "How deep it reaches into the water, loaded", self.hz_draft),
+                setting(f"Water wanted under the keel, in {'feet' if units.HEIGHT == 'ft' else 'metres'}", "Your safety margin. Routes and warnings count with the draft and this together, at lowest tide", self.hz_keel),
                 setting("Roads of other provinces", "Quebec and British Columbia come by themselves, the others only with a key. Without it, a closed road there is not on the map", more), rows,
-                vbox(L("What is missing", "head", wrap=False), L("Outside Canada there are no closed roads, forest fires, notices for ships, trails or Crown land here. A map without marks doesn't mean a clear way.", "sm"), spacing=0, margin_top=10), vbox(save, margin_top=14)]
+                missing, vbox(save, margin_top=14)]
 
     def settings_credits(self):
         """Whose maps, data and programs these are."""

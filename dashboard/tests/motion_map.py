@@ -17,7 +17,7 @@ if len(sys.argv) > 2:
     mapview.MARGIN = int(sys.argv[2])
 BASE = sys.argv[1] if len(sys.argv) > 1 else "street"
 renders = [0]
-app = gridsquare.Dashboard()
+app = gridsquare.program()
 PHASES = [("driving 100 km/h", 14, -6, -6, 12), ("slow drag", 14, 150, 150, 6), ("fast swipe", 14, 700, 400, 3)]
 def go():
     m = app.map

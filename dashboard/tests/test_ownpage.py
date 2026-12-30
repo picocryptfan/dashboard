@@ -45,7 +45,7 @@ assert [o.COLOURS["day"], o.COLOURS["night"]] == [{k: b[k] for k in o.COLOURS["d
 units.use({"units": {"far": "mi", "height": "ft", "sea": "nm"}})
 look.use("night")
 assert '"night"' in o.dress() and '"mi ft nm"' in o.dress() and o.COLOURS["night"]["sheet"] in o.dress()
-look.use("cards")
+look.use("day")
 assert '"day"' in o.dress()
 assert (o.plain(144 * 1024), o.plain(96 * 1024), o.plain(-1), o.plain(1)) == (2 / 3, 1, 1, 3)
 print("own page tests: all passed")

@@ -20,7 +20,7 @@ import units
 import voicenav
 from geo import dist_bearing
 from icons import sym
-from ui import L, ago, button, dropdown, esc, hbox, icon_button, keyboard_on_focus, two_taps, typing_popover, vbox
+from ui import L, ago, button, dropdown, esc, hbox, icon_button, keyboard_on_focus, two_taps, typing_popover, vbox, warn
 from upright import widths
 
 SIZES = [("One spot", 0), ("100 m around", 100), ("500 m around", 500), ("2 km around", 2000), ("5 km around", 5000), ("20 km around", 20000)]
@@ -113,10 +113,11 @@ class HazardPage:
             e = keyboard_on_focus(Gtk.Entry(placeholder_text="Key", text=keys.get(p, ""), width_chars=16), self)
             self.hz_keys[p] = e
             rows.append(hbox(L(name, "body", hexpand=True), e, spacing=8))
-        self.hz_draft = keyboard_on_focus(Gtk.Entry(placeholder_text="m", text=str(self.settings.get("draft_m") or ""), width_chars=6), self)
+        self.hz_draft, self.hz_keel = (keyboard_on_focus(Gtk.Entry(width_chars=5), self) for _ in range(2))
+        self.fill_draft()
         box = vbox(L("Reports", "card-title"), self.hz_status,
                    L("Quebec and British Columbia come by themselves. Road closures of these provinces need a free key: make an account on their 511 website, then Developers.", "row-sub"),
-                   *rows, hbox(L("Draft of the boat (m)", "body", hexpand=True), self.hz_draft, spacing=8),
+                   *rows, hbox(L("Draft of the boat", "body", hexpand=True), self.hz_draft, spacing=8), hbox(L("Water under the keel", "body", hexpand=True), self.hz_keel, spacing=8),
                    button("Save", self.on_hazard_settings, "big accent-btn"), spacing=8,
                    margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
         widths(box, 430, 330)
@@ -126,6 +127,13 @@ class HazardPage:
         b.add_css_class("pill")
         self.hz_pop = pop
         return b
+
+    def fill_draft(self):
+        """Again whenever the unit changes: a number typed in feet must never be read as metres."""
+        draft, keel = self.settings.get("draft_m"), self.settings.get("keel_m")
+        for e, v in ((self.hz_draft, draft), (self.hz_keel, hazards.KEEL_M if keel is None else keel)):
+            e.set_placeholder_text(units.HEIGHT)
+            e.set_text("" if v is None else units.depth_number(v))
 
     def show_report_sources(self):
         out = []
@@ -140,9 +148,9 @@ class HazardPage:
     def on_hazard_settings(self):
         self.settings["road_keys"] = {p: e.get_text().strip() for p, e in self.hz_keys.items() if e.get_text().strip()}
         try:
-            self.settings["draft_m"] = float(self.hz_draft.get_text().replace(",", ".")) if self.hz_draft.get_text().strip() else None
+            self.settings["draft_m"], self.settings["keel_m"] = (units.read_depth(e.get_text()) for e in (self.hz_draft, self.hz_keel))
         except ValueError:
-            self.toast("The draft must be a number, such as 1.2")
+            self.toast(f"Draft and water under the keel must be numbers, such as {units.depth(1.2)}")
             return
         self.save_settings()
         if self.settings["road_keys"] and not self.testing:
@@ -195,7 +203,7 @@ class HazardPage:
         if 0 <= now - self.hz_checked < 0.9:
             return
         self.hz_checked = now
-        self.hazards.draft = self.settings.get("draft_m")
+        self.hazards.need = self.water_need()
         for h, d in self.hazards.update(now, lat, lon, speed * 3.6 if speed is not None else None, course, self.picker.mode)[:3]:
             self.warn_hazard(h, d)
 
@@ -248,21 +256,31 @@ class HazardPage:
         r["only_way"] = True
         return r
 
+    def water_need(self):
+        """The depth this boat wants (m): its draft and the water under the keel. None while no draft is set."""
+        draft, keel = self.settings.get("draft_m"), self.settings.get("keel_m")
+        return draft + (hazards.KEEL_M if keel is None else keel) if draft else None
+
     def water_route(self, a, b, decl):
         """A boat's route that keeps off the dangers known here, as far as there is another way (in the router's thread)."""
-        now, draft = time.time(), self.settings.get("draft_m")
-        r, err = marine.route(self.map.renderer, a, b, decl, draft)
+        now, need = time.time(), self.water_need()
+        chart, online = self.map.renderer, not self.testing and feeds.Online.ok()        # offline: with the depths that are saved
+        if online:
+            marine.get_depths(chart.fetcher, a, b)
+        r, err = marine.route(chart, a, b, decl, need)
+        if r and online and marine.get_depths_along(chart.fetcher, r["shape"]):
+            r, err = marine.route(chart, a, b, decl, need)
         if not r:
             return r, err
         lat, lon = [p[0] for p in r["shape"]], [p[1] for p in r["shape"]]
         pad = max(0.1, (max(lat) - min(lat)) * 0.4, (max(lon) - min(lon)) * 0.3)
-        dangers = self.hazards.in_the_way((min(lat) - pad, min(lon) - 1.5 * pad, max(lat) + pad, max(lon) + 1.5 * pad), now, draft)
+        dangers = self.hazards.in_the_way((min(lat) - pad, min(lon) - 1.5 * pad, max(lat) + pad, max(lon) + 1.5 * pad), now, need)
 
         def met(r):
             return [h for h, _km in self.hazards.on_route(r["shape"], now, "boat", marine.KEEP_OFF_M * 0.9, dangers)]
         first = met(r)
         if first:
-            other, _err = marine.route(self.map.renderer, a, b, decl, draft, dangers)
+            other, _err = marine.route(self.map.renderer, a, b, decl, need, dangers)
             if other:
                 still = {id(h) for h in met(other)}
                 r = other
@@ -273,16 +291,16 @@ class HazardPage:
     def route_hazards(self, r):
         """Lines for the route's card about what lies on it."""
         if "hazards" not in r:
-            draft = self.settings.get("draft_m") if r.get("marine") else None
+            need = self.water_need() if r.get("marine") else None
             found = self.hazards.on_route(r["shape"], time.time(), "boat" if r.get("marine") else "car") if len(r.get("shape", ())) > 1 else []
-            r["hazards"] = [x for x in found if not hazards.deep_enough(x[0], draft) and x[0] not in r.get("no_way", ())]
+            r["hazards"] = [x for x in found if not hazards.deep_enough(x[0], need) and x[0] not in r.get("no_way", ())]
         out = []
         if r.get("bridges"):
             km = r["bridges"]
             out.append("Goes under " + ("a bridge" if len(km) == 1 else f"{len(km)} bridges") + " at "
                        + ", ".join(f"{k / marine.NM:.1f}" for k in km[:4]) + " nmi: check that your boat fits")
         if r.get("marine") and not self.settings.get("draft_m"):
-            out.append("Set your boat's draft (warning button, then settings) to judge shallow places for it")
+            out.append("Set your boat's draft (System, Settings, Boat and hazards) to judge shallow places for it")
         if r.get("no_way"):
             out.append("On this route, with no way around: " + ", ".join(dict.fromkeys(f"<b>{esc(hazards.title(h))}</b>" for h in r["no_way"][:3])))
         if r["hazards"]:
@@ -291,6 +309,26 @@ class HazardPage:
         if r.get("around"):
             out.append("Goes around: " + esc(", ".join(dict.fromkeys(hazards.title(h) for h in r["around"][:3]))))
         return out
+
+    def shoal_words(self, shoal, need):
+        """A warning about the shallowest place of a boat's route, and when the tide makes up for it."""
+        out = warn(f"<b>{max(0.1, shoal['km'] / marine.NM):.1f} nmi may be too shallow</b>: {units.chart_depth(shoal['least'])} or more on the chart at lowest tide, "
+                   f"your boat needs {units.depth(need)}")
+        t = self.tides.summary(*shoal["at"])
+        now, ev = time.time(), [(e[0].timestamp(), e[1]) for e in t[2]] if t and t[1] <= 60 else []
+        if hazards.tide_at(ev, now) is None:
+            return out
+        return f"{out}\nWith the tide at {esc(t[0]['name'])}: " + self.water_times(hazards.enough_water(ev, shoal["least"], need, now), now)
+
+    @staticmethod
+    def water_times(when, now):
+        def clock(s):
+            return time.strftime("%H:%M", time.localtime(s))
+        if not when:
+            return "<b>not enough water</b> in the next 24 hours"
+        if when[0][1] - when[0][0] > 86000:
+            return "enough water for the next 24 hours"
+        return "enough water " + ", ".join(f"{'now' if a - now < 300 else clock(a)}–{clock(b)}" for a, b in when[:3])
 
     # ------------------------------------------------------------------ its card
     def build_hazard_buttons(self):
@@ -376,7 +414,7 @@ class HazardPage:
         """Depth now and when there's enough water, from the tide predictions saved on the tablet."""
         if h.get("depth_m") is None:
             return ["Add the depth at lowest tide (as on the chart) under Details to see when there's enough water"]
-        out = f"Depth {h['depth_m']:g} m at lowest tide"
+        out = f"Depth {units.chart_depth(h['depth_m'])} at lowest tide"
         lat, lon = hazards.middle(h)
         t = self.tides.summary(lat, lon)
         if not t or t[1] > 60:
@@ -385,16 +423,13 @@ class HazardPage:
         tide = hazards.tide_at(ev, now)
         if tide is None:
             return [out + " · the saved tides are out of date"]
-        lines = [f"{out} · now about <b>{h['depth_m'] + tide:.1f} m</b> (tide at {esc(t[0]['name'])}, {t[1]:.0f} km)"]
-        draft = self.settings.get("draft_m")
-        if draft:
-            w = hazards.enough_water(ev, h["depth_m"], draft + hazards.MARGIN_M, now)
-            clock = lambda s: time.strftime("%H:%M", time.localtime(s))         # noqa: E731
-            lines.append(f"For your draft of {draft:g} m and {hazards.MARGIN_M:g} m spare: " + (
-                "enough water for the next 24 hours" if w and w[0][1] - w[0][0] > 86000 else "enough water " + ", ".join(f"{'now' if a - now < 300 else clock(a)}–{clock(b)}" for a, b in w[:3]) if w else
-                "<b>not enough water</b> in the next 24 hours"))
+        lines = [f"{out} · now about <b>{units.depth(h['depth_m'] + tide)}</b> (tide at {esc(t[0]['name'])}, {t[1]:.0f} km)"]
+        need = self.water_need()
+        if need:
+            lines.append(f"For the {units.depth(need)} your boat needs, {units.depth(need - self.settings['draft_m'])} of it under the keel: "
+                         + self.water_times(hazards.enough_water(ev, h["depth_m"], need, now), now))
         else:
-            lines.append("Set your boat's draft (warning button, then settings) to see when there's enough water")
+            lines.append("Set your boat's draft (System, Settings, Boat and hazards) to see when there's enough water")
         return lines
 
     # ------------------------------------------------------------------ on the map

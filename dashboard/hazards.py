@@ -42,8 +42,7 @@ KINDS = {
 }
 OWN = [k for k in KINDS if k not in ("aid", "notice")]          # what can be marked
 OLD = {"coastguard": 30 * DAY}      # reports fetched longer ago than this don't sound a warning any more, but stay on the map
-MARGIN_M = 0.5              # water wanted under the keel
-SPARE_M = 1.0               # a route keeps off places with less than this under the keel at the lowest tide
+KEEL_M = 1.0                # water wanted under the keel, until somebody says how much
 AVOID = ("shallow", "rock", "debris", "gear", "danger")         # what a boat's route goes around
 
 
@@ -88,17 +87,17 @@ def closes(h, heavy=False):
     return h.get("blocks", KINDS[h["kind"]][5]) or heavy and h.get("trucks", False)
 
 
-def deep_enough(h, draft):
-    """A shallow place with a known depth that this boat passes over with room to spare, also at the lowest tide."""
-    return bool(draft) and h["kind"] == "shallow" and h.get("depth_m") is not None and h["depth_m"] >= draft + SPARE_M
+def deep_enough(h, need):
+    """A shallow place with a known depth that this boat passes over also at the lowest tide. need: draft and water under the keel (m)."""
+    return bool(need) and h["kind"] == "shallow" and h.get("depth_m") is not None and h["depth_m"] >= need
 
 
-def in_the_way(h, now, draft=None):
-    """Whether a boat's route should keep off it. Shallow places with a known depth count for the boat's draft."""
+def in_the_way(h, now, need=None):
+    """Whether a boat's route should keep off it. Shallow places with a known depth count for the water the boat needs."""
     if h["kind"] not in AVOID or h.get("end") is not None and now > h["end"] or to_check(h, now) or not matters(h, "boat"):
         return False
-    if h["kind"] == "shallow" and h.get("depth_m") is not None and draft:
-        return not deep_enough(h, draft)
+    if h["kind"] == "shallow" and h.get("depth_m") is not None and need:
+        return not deep_enough(h, need)
     return not h.get("quiet")
 
 
@@ -118,7 +117,7 @@ class Hazards:
         self.path = path
         self.mine = store.read_json(path, [], precious=True)
         self.reports = {}           # source -> {"at": when fetched, "items": [...]}
-        self.draft = None           # of the boat (m): shallow places that are deep enough for it stay silent
+        self.need = None            # water the boat needs (m): shallow places that are deep enough for it stay silent
         self.told = {}              # id -> True: warned, and not far away since
 
     # ---------------- own marks
@@ -184,7 +183,7 @@ class Hazards:
             d = distance_m(h, lat, lon)
             if d < limit * 1.5 + 300:
                 near.add(key)
-            if d > limit or key in self.told or not self.live(h, now) or not matters(h, mode) or deep_enough(h, self.draft):
+            if d > limit or key in self.told or not self.live(h, now) or not matters(h, mode) or deep_enough(h, self.need):
                 continue
             if d > 150 and kmh is not None and kmh > 5 and course is not None:
                 p = min(h["pts"], key=lambda p: km_apart(lat, lon, *p))
@@ -200,13 +199,13 @@ class Hazards:
                 out.append((h, d))
         return out
 
-    def in_the_way(self, box, now, draft=None):
+    def in_the_way(self, box, now, need=None):
         """The dangers in (south, west, north, east) that a boat's route should keep off."""
         s, w, n, e = box
         out = []
         for h in self.all():
             a, b, c, d = h.get("box") or globals()["box"](h)
-            if c > s and a < n and d > w and b < e and in_the_way(h, now, draft):
+            if c > s and a < n and d > w and b < e and in_the_way(h, now, need):
                 out.append(h)
         return out
 

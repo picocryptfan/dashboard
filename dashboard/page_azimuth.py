@@ -5,7 +5,7 @@ import threading
 import time
 
 import cairo
-from gi.repository import Adw, GLib, Gtk
+from gi.repository import GLib, Gtk
 
 import azimuth as az
 import look
@@ -13,7 +13,7 @@ import search
 import units
 from geo import destination, dist_bearing, fmt_latlon, to_grid
 from mapview import grid_centre, snr_colour
-from ui import L, button, card, clear, esc, face, hbox, icon_button, keyboard_on_focus, row, steady, toggle_group, vbox
+from ui import L, button, clear, esc, face, icon_button, keyboard_on_focus, row, steady, toggle_group
 
 NEAREST = 100                           # km: closer than this the ordinary map is the better one
 SETTLED = {"city", "town", "village", "area", "island", "cape", "peak", "airport", "lighthouse", "radio", "code", "City", "Town", "Village", "Community", "Island", "Airport"}    # not every shop
@@ -203,7 +203,7 @@ class AzimuthMap(Gtk.DrawingArea):
 
 class AzimuthPage:
     def build_azimuth_page(self):
-        """The first layout's page. The second one takes the parts and arranges them itself."""
+        """The parts; cm_amateur.py arranges them."""
         self.az_target, self.az_from, self.az_before, self.az_n = None, None, None, 0
         self.az_map = AzimuthMap(self)
         self.az_map.reach = max(NEAREST, min(az.ALL, self.state.get("az_reach", az.ALL)))
@@ -233,27 +233,8 @@ class AzimuthPage:
         self.az_show_all()
         return self.az_page()
 
-    def az_page(self):
-        back = icon_button("arrow_back", "Back", "fab")
-        back.connect("clicked", lambda *_: self.go_page("radio"))
-        facts = Gtk.Grid(column_spacing=18, row_spacing=2)
-        for i, (word, a, b) in enumerate((("Direction", self.az_deg, self.az_mag), ("Distance", self.az_km, self.az_nm))):
-            facts.attach(L(word, "row-sub", wrap=False), i, 0, 1, 1)
-            facts.attach(a, i, 1, 1, 1)
-            facts.attach(b, i, 2, 1, 1)
-        found = Gtk.ScrolledWindow(child=self.az_list, hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
-        right = vbox(hbox(back, L("Azimuth map", "value-m", wrap=False), self.az_from_lbl, spacing=12),
-                     card(None, self.az_name, self.az_where, facts, self.az_back, self.az_long, self.az_turn, hbox(self.az_keep, self.az_centre, self.az_show, spacing=8), spacing=4),
-                     self.az_entry, found, hbox(self.az_night, self.az_heard, spacing=8), spacing=8)
-        right = Adw.Clamp(child=right, maximum_size=470, tightening_threshold=470, width_request=470, hexpand=False)
-        left = vbox(self.az_map, hbox(self.az_reach_pick, halign=Gtk.Align.CENTER), spacing=6, hexpand=True)
-        return hbox(left, right, spacing=12, margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
-
     def open_azimuth(self, place=None):
         """place: {"name", "at"} to show at once."""
-        for b in self.nav_btns.values():        # it isn't in the page list of the first layout
-            if b.get_active() and self.layout == "cards":
-                b.set_active(False)
         self.on_nav("azimuth")
         if place:
             self.az_choose(place)

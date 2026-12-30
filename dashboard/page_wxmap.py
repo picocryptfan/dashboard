@@ -76,13 +76,6 @@ class WeatherMap:
         self.tick_weather()
         self.map.queue_draw()
 
-    def lift_cards(self):
-        """Keep the other cards at the bottom of the map above the bar of the weather map or of the band's reach."""
-        up = max((b.measure(Gtk.Orientation.VERTICAL, 640)[1] + 10 for b in (self.wx_bar, self.reach_bar) if b.get_visible()),
-                 default=0)
-        for card in (self.info_rev, self.plan_bar, self.trail_box):
-            card.set_margin_bottom(14 + up)
-
     def on_wx_kind(self, kind):
         if not kind:
             return

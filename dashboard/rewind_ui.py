@@ -9,7 +9,7 @@ import sdr_jobs
 import sdr_rewind
 import sdr_scan
 import store
-from ui import L, button, hbox, steady, vbox
+from ui import L, button, steady
 
 SAVE_S = 300
 
@@ -85,9 +85,6 @@ class RewindKeys:
                                                                   ("Pause", lambda: self.rewind_ask("pause")), ("Live", lambda: self.rewind_ask("live")), ("Save 5 min", self.on_rewind_save))]
         self.rewind_rows.append((line, text, keys))
         return self.rewind_shape(line, text, keys)
-
-    def rewind_shape(self, line, text, keys):
-        return vbox(hbox(L("Hear again", "row-title", hexpand=True), keys[4]), hbox(*keys[:4], spacing=6, homogeneous=True), line, text, spacing=6)
 
     def rewind_ask(self, do, **more):
         if store.READONLY:              # a test must not touch what the real dashboard is playing

@@ -6,7 +6,6 @@ Radio (rig, decodes, PSK Reporter, APRS, propagation), Log (QSOs, POTA), Weather
 Docs (offline Kiwix library) and System (power, heater, GPS, SDR, settings).
 Works offline; anything online fills in when there is internet.
 """
-import glob
 import json
 import math
 import os
@@ -17,6 +16,10 @@ import warnings
 
 warnings.filterwarnings("ignore", category=DeprecationWarning)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import rescue  # noqa: E402
+if __name__ == "__main__":
+    rescue.begin()              # before anything else is loaded: a broken file must not keep the way back from the screen
 
 import gi  # noqa: E402
 gi.require_version("Gtk", "4.0")
@@ -39,8 +42,8 @@ import nav  # noqa: E402
 import radio  # noqa: E402
 import wx  # noqa: E402
 import wxgrid  # noqa: E402
-from engine import GPS, Compass  # noqa: E402
-from geo import compass_point, dist_bearing, fmt_latlon, km_apart, to_grid  # noqa: E402
+from engine import GPS  # noqa: E402
+from geo import dist_bearing, fmt_latlon, km_apart, to_grid  # noqa: E402
 from page_docs import DocsPage  # noqa: E402
 from page_log import LogPage  # noqa: E402
 from page_map import BAND_NAMES, WINDOWS, MapPage  # noqa: E402
@@ -50,7 +53,6 @@ from page_data import DataLayers  # noqa: E402
 from page_hazards import HazardPage  # noqa: E402
 import datalayers  # noqa: E402
 import units  # noqa: E402
-import update  # noqa: E402
 from rounds import RoundsKeys  # noqa: E402
 from tips import TipsKeys  # noqa: E402
 from page_sdr import SdrPage  # noqa: E402
@@ -76,33 +78,19 @@ from page_weather import WeatherPage  # noqa: E402
 from page_vhf import VhfWeather  # noqa: E402
 from page_wxmap import WeatherMap  # noqa: E402
 from picture import Hurry  # noqa: E402
-import smallwin  # noqa: E402
-from ui import CSS, HOME, IconLabel, L, button, face, hbox, icon_button, spawn, steady, tabkeys, two_taps, vbox  # noqa: E402
+from ui import HOME, L, button, face, hbox, steady, two_taps, vbox  # noqa: E402
 from wmm import WMM  # noqa: E402
 
 STATE = f"{HOME}/.config/gridsquare.json"
 SETTINGS = f"{HOME}/.config/truck-dashboard.json"
 CACHE = feeds.CACHE
-TRYING = f"{CACHE}/layout-start.json"
 PAGES = [("map", "Map", "map"), ("radio", "Radio", "radio"), ("log", "Log", "edit_note"), ("weather", "Weather", "partly_cloudy_day"),
          ("sdr", "SDR", "graphic_eq"), ("freqs", "Freqs", "format_list_bulleted"), ("docs", "Docs", "menu_book"),
          ("ask", "Ask", "forum"), ("downloads", "Downloads", "download"), ("system", "System", "settings")]
-EXTRA_CSS = """
-windowcontrols button { min-width: 46px; min-height: 46px; padding: 0; }
-windowcontrols button image { -gtk-icon-size: 20px; }
-.guide-arrow { -gtk-icon-size: 60px; color: #f5a742; min-width: 64px; }
-.guide-dist { font-size: 29px; font-weight: 700; font-feature-settings: "tnum"; }
-.guide-text { font-size: 20px; font-weight: 600; }
-.guidecard { padding: 12px 18px; }
-.ask-answer { font-size: 19px; }
-.big-entry { min-height: 48px; font-size: 18px; }
-"""
 
 
 class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, DownloadsPage, FuelPage, SpokenAsk, CamPage, SaverPage, GpsPage, GoingOn, GuidePage, LosPage, MeasurePage, SatellitePage, MapPage, SearchBox, TrackPage, RadioPage, PropPage, DataLayers, HazardPage, LogPage, WeatherPage, DocsPage, SystemPage, SdrPage, SignalPage, FreqPage,
                 WeatherMap, VhfWeather):
-    layout = "cards"
-
     def __init__(self):
         # TD_TOUR: separate test instance that walks every page, saves screenshots, and changes nothing
         self.testing = bool(os.environ.get("TD_TOUR"))
@@ -270,20 +258,11 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
             return
         try:
             self.start_up()
-        except Exception:
-            if self.layout == "cards" or self.testing:
+        except Exception as e:
+            if self.testing:
                 raise
-            sys.excepthook(*sys.exc_info())     # note why, and come back with the safe start
-            tries(2, f"{sys.exc_info()[0].__name__}: {sys.exc_info()[1]}"[:200])
-            os.execv(sys.executable, [sys.executable, os.path.abspath(__file__)])
-
-    def dress(self, win, display):
-        """Colours and style sheet."""
-        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
-        prov = Gtk.CssProvider()
-        prov.load_from_string(CSS + EXTRA_CSS)
-        Gtk.StyleContext.add_provider_for_display(display, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        win.add_css_class("td")
+            sys.excepthook(*sys.exc_info())     # noted, and then the small screen with the way back
+            rescue.failed(type(e), e)
 
     def start_up(self):
         icons.install(Gdk.Display.get_default())
@@ -301,25 +280,10 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
             self.fs_btn.set_active(True)
         win.present()
         self.start_services()
-        if hasattr(self, "first_start"):
-            GLib.idle_add(self.first_start)
-        if self.layout == "cards" and not self.testing:
-            before = update.mine() and update.earlier()
-            if before and before != update.mine():
-                self.offer(f"This is the safe start: version {update.mine()} didn't start as usual. Map and directions work.", f"Go back to {before}", self.start_as_before)
-            else:
-                self.offer("This is the safe start, because the dashboard couldn't start as usual. Map and directions work.", "Start as usual", self.start_as_usual)
-        elif hasattr(self, "daily_version") and not self.testing:
+        GLib.idle_add(self.first_start)
+        if not self.testing:
             GLib.timeout_add_seconds(3600, steady(self.daily_version))
             GLib.timeout_add_seconds(180, lambda: steady(self.daily_version)() and False)
-
-    def start_as_before(self):
-        update.back()
-        self.start_as_usual()
-
-    def start_as_usual(self):
-        tries(0)
-        self.start_again("The dashboard starts again.")
 
     def build_pages(self):
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120,
@@ -350,11 +314,6 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
         signals = self.build_signal_page()  # opened from the SDR and Freqs pages
         signals.add_css_class("page")
         self.stack.add_named(signals, "signals")
-
-    def lay_out(self):
-        """What the window holds: the page list, the top bar and the pages."""
-        content = vbox(self.build_topbar(), self.build_alarm_bar(), self.build_area_banner(), self.toasts, spacing=0, hexpand=True)
-        return hbox(self.build_rail(), content, spacing=0)
 
     def start_services(self):
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
@@ -397,8 +356,7 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
         GLib.timeout_add_seconds(3, steady(self.refresh_pages))
         self.refresh_spots(force=True)
         self.go_page(os.environ.get("TD_PAGE") or self.state.get("page", "map"))
-        if hasattr(self, "cx_begin"):                       # the radios of connectors: the second layout
-            steady(self.cx_begin)()
+        steady(self.cx_begin)()
         steady(self.start_going)()
         steady(self.start_cam)()
         steady(self.start_saver)()
@@ -448,84 +406,6 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
                 steady(step)()
         Adw.Application.do_shutdown(self)
 
-    def build_rail(self):
-        outer = vbox(spacing=4, cls="rail")
-        rail = vbox(spacing=2)
-        self.nav_btns = {}
-        first = None
-        for name, title, icon in PAGES:
-            b = Gtk.ToggleButton()
-            b.add_css_class("nav")
-            img = Gtk.Image(icon_name=icons.sym(icon))
-            ov = Gtk.Overlay(child=img)
-            if name == "weather":
-                self.alert_badge = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_start=30,
-                                           visible=False)
-                self.alert_badge.add_css_class("badge")
-                ov.add_overlay(self.alert_badge)
-            b.set_child(vbox(ov, Gtk.Label(label=title), spacing=3, valign=Gtk.Align.CENTER))
-            if first:
-                b.set_group(first)
-            else:
-                first = b
-            b.connect("toggled", lambda btn, n=name: btn.get_active() and self.on_nav(n))
-            self.nav_btns[name] = b
-            rail.append(b)
-        # the page list scrolls if the screen is short, so the window always fits above the taskbar
-        sc = Gtk.ScrolledWindow(child=rail, vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER,
-                                vscrollbar_policy=Gtk.PolicyType.AUTOMATIC, propagate_natural_height=False)
-        sc.set_overlay_scrolling(True)
-        outer.append(sc)
-        rail = outer
-        kb = icon_button("keyboard", "On-screen keyboard", "small")
-        kb.connect("clicked", lambda *_: spawn([f"{HOME}/.local/bin/tabkeys"]))
-        night = icon_button("dark_mode", "Night mode (dim, warm screen)", "small")
-        night.connect("clicked", lambda *_: spawn([f"{HOME}/.local/bin/night-mode"]))
-        self.fs_btn = icon_button("fullscreen", "Full screen", "small", toggle=True)
-        self.fs_btn.connect("toggled", lambda b: self.win.fullscreen() if b.get_active() else self.win.unfullscreen())
-        for w in (*([kb] if tabkeys() else []), night, self.fs_btn):
-            rail.append(w)
-        return rail
-
-    def make_compass(self):
-        return Compass(self)
-
-    def build_topbar(self):
-        bar = hbox(spacing=16, cls="topbar")
-        self.compass = self.make_compass()
-        self.compass.set_content_width(58)
-        self.compass.set_content_height(58)
-        bar.append(self.compass)
-        self.my_grid = L("------", "grid-big", wrap=False)
-        self.my_grid_x = L("", "grid-small", wrap=False, valign=Gtk.Align.BASELINE)
-        self.my_sub = L("waiting for GPS…", "dim small", wrap=False, ellipsize=3, max_width_chars=34)
-        bar.append(vbox(hbox(self.my_grid, self.my_grid_x, spacing=4), self.my_sub, spacing=0,
-                        valign=Gtk.Align.CENTER))
-        self.spd_lbl = L("0", "speed", wrap=False)
-        self.spd_unit = L("km/h", "unit", wrap=False, valign=Gtk.Align.BASELINE)
-        self.hdg_lbl = L("", "dim small", wrap=False, ellipsize=3, max_width_chars=30)
-        bar.append(vbox(hbox(self.spd_lbl, self.spd_unit, spacing=4), self.hdg_lbl, spacing=0,
-                        valign=Gtk.Align.CENTER, margin_start=8))
-        self.tgt_lbl = IconLabel(None, "", "small accent", valign=Gtk.Align.CENTER)
-        bar.append(self.tgt_lbl)
-        bar.append(Gtk.Box(hexpand=True))
-        self.chip_alert = icon_button("warning", "Weather warnings", "chip alert")
-        self.chip_alert.set_visible(False)
-        self.chip_alert.set_valign(Gtk.Align.CENTER)
-        self.chip_alert.connect("clicked", lambda *_: self.go_page("weather"))
-        self.chip_gps = icon_button("satellite_alt", "", "chip", label="No GPS")
-        self.chip_gps.set_valign(Gtk.Align.CENTER)
-        self.chip_gps.connect("clicked", lambda *_: self.open_gps())
-        self.chip_wx, self.chip_bat, self.chip_net = (
-            IconLabel(i, "", "chip", valign=Gtk.Align.CENTER) for i in ("air", "battery_full", "wifi"))
-        self.clock_utc = L("", "clock", wrap=False)
-        self.clock_loc = L("", "dim small", wrap=False)
-        for w in (self.chip_alert, self.chip_wx, self.chip_gps, self.chip_bat, self.chip_net):
-            bar.append(w)
-        bar.append(vbox(self.clock_utc, self.clock_loc, spacing=0, valign=Gtk.Align.CENTER))
-        bar.append(Gtk.WindowControls(side=Gtk.PackType.END, valign=Gtk.Align.CENTER))
-        return Gtk.WindowHandle(child=bar)
-
     def build_alarm_bar(self):
         """Across the top of every page while the anchor alarm is sounding."""
         self.alarm_lbl = L("", "row-title", wrap=True, hexpand=True, valign=Gtk.Align.CENTER)
@@ -534,12 +414,6 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
         self.alarm_bar = hbox(self.alarm_lbl, self.silence_btn, up, spacing=10, cls="banner-mob", visible=False,
                               margin_top=6, margin_bottom=6, margin_start=12, margin_end=12)
         return self.alarm_bar
-
-    def go_page(self, name):
-        if name not in self.nav_btns:
-            name = "map"
-        self.nav_btns[name].set_active(True)
-        self.on_nav(name)
 
     def on_nav(self, name):
         self.stack.set_visible_child_name(name)
@@ -550,14 +424,6 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
         self.refresh_pages()
 
     # ------------------------------------------------------------------ timers
-    def show_clock(self, now):
-        self.clock_utc.set_text(time.strftime("%H:%M:%SZ", time.gmtime(now)))
-        self.clock_loc.set_text(time.strftime("%a %b %d · %H:%M local", time.localtime(now)))
-
-    def show_speed(self, known):
-        kmh = (self.speed or 0) * 3.6
-        self.spd_lbl.set_text("—" if not known else "0" if kmh < 1.5 else f"{kmh:.0f}")     # GPS wander at rest
-
     def tick(self):
         now = time.time()
         self.show_clock(now)
@@ -733,35 +599,6 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
             return dist_bearing(*self.me, *self.selected)[1]
         return None
 
-    def update_heading(self):
-        hd = self.compass.heading()
-        if self.moving():
-            self.hdg_lbl.set_text(f"{self.course:.0f}° {compass_point(self.course)}"
-                                  + ("" if self.selected else f" · {self.speed * 1.943844:.1f} kn"))
-        elif hd is not None:
-            self.hdg_lbl.set_text(("" if self.selected else "facing ") + f"{hd:.0f}° {compass_point(hd)}")
-        else:
-            self.hdg_lbl.set_text("not moving")
-        tb = self.target_bearing()
-        if tb is not None:
-            d = dist_bearing(*self.me, *self.selected)[0]
-            ref = self.course if self.moving() else hd
-            rel = ""
-            if ref is not None:
-                r = (tb - ref + 540) % 360 - 180
-                rel = f"turn {abs(r):.0f}° {'right' if r > 0 else 'left'}" if abs(r) > 2 else "dead ahead"
-            self.tgt_lbl.set_text(f"{tb:.0f}° · {units.far(d * 1000)}\n{rel}")
-            self.tgt_lbl.set_visible(True)
-        else:
-            self.tgt_lbl.set_visible(False)
-
-    def show_compass_menu(self, widget):
-        pop = smallwin.new()
-        pop.set_parent(widget)
-        pop.set_child(self.compass_menu(pop.popdown))
-        pop.connect("closed", lambda p: GLib.idle_add(p.unparent))
-        pop.popup()
-
     def compass_menu(self, done):
         """What there is to set about the compass; done() closes it."""
         box = vbox(spacing=8, margin_start=10, margin_end=10, margin_top=10, margin_bottom=10)
@@ -895,45 +732,18 @@ def install_error_log():
                                       sys.__excepthook__(a.exc_type, a.exc_value, a.exc_traceback))
 
 
-def this_version():
-    """Changes with every update, so a new version is tried in the usual way again."""
-    return round(max(os.path.getmtime(f) for f in glob.glob(f"{os.path.dirname(os.path.abspath(__file__))}/*.py")), 3)
-
-
-def tries(times=None, why=""):
-    """How often the usual dashboard was started without lasting 20 seconds. With a number: notes it."""
-    if times is None:
-        t = store.read_json(TRYING, {})
-        return t.get("times", 0) if t.get("version") == this_version() else 0
-    store.write_json(TRYING, {"times": times, "version": this_version(), "why": why})
-
-
-def chosen_layout():
-    """"chart" (cm_shell.py). If that was started twice in a row without lasting 20 seconds: "cards", the plain first look, as a safe start."""
-    want = os.environ.get("TD_LAYOUT")
-    if want:
-        return want
-    tried = tries()
-    if tried >= 2:
-        return "cards"
-    tries(tried + 1)
-    GLib.timeout_add_seconds(20, lambda: tries(0) and False)
-    return "chart"
-
-
 def program():
-    if chosen_layout() == "chart":
-        try:
-            import cm_shell
-            return cm_shell.make(Dashboard)()
-        except Exception:
-            sys.excepthook(*sys.exc_info())
-            tries(2, f"{sys.exc_info()[0].__name__}: {sys.exc_info()[1]}"[:200])
-    return Dashboard()
+    import cm_shell
+    return cm_shell.make(Dashboard)()
 
 
 if __name__ == "__main__":
+    app = program()
+    rescue.loaded()
     install_error_log()
     install_profiler()
     go_first()
-    sys.exit(program().run(sys.argv))
+    GLib.timeout_add_seconds(rescue.LASTS, lambda: rescue.ended() and False)
+    code = app.run(sys.argv)
+    rescue.ended(second=not hasattr(app, "win"))         # only the first program ever gets a window
+    sys.exit(code)

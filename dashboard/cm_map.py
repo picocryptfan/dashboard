@@ -1,6 +1,6 @@
-"""The map of the second layout: nothing floats on it. Keys at the right, one panel at the left, one ruler below.
+"""The map: nothing floats on it. Keys at the right, one panel at the left, one ruler below.
 
-The first layout's code makes every widget and keeps them up to date (page_map.py and its neighbours). Here they are taken
+The page_ files make every widget and keep them up to date (page_map.py and its neighbours). Here they are taken
 out of the boxes they were made for and put into panels. Those old boxes are never shown, but whether they are "visible"
 still says what is going on, so each of them switches its panel (follow()).
 """
@@ -41,7 +41,7 @@ SHORT = {  # shorter words where a column is 220 wide
 
 
 def take(w):
-    """A widget out of the place the first layout gave it."""
+    """A widget out of the place its page_ file gave it."""
     p = w.get_parent()
     if isinstance(p, Gtk.Overlay):
         if p.get_child() is w:
@@ -69,7 +69,7 @@ def css(w, classes=""):
 
 
 def follow(widget, prop, do):
-    """do(on) whenever the first layout's code switches this, and once now."""
+    """do(on) whenever a page_ file switches this, and once now."""
     widget.connect(f"notify::{prop}", lambda w, _p: do(w.get_property(prop)))
     do(widget.get_property(prop))
 
@@ -1229,7 +1229,7 @@ class ChartMap:
 
     # ------------------------------------------------------------------ the compass, from the tape
     def show_compass_menu(self, _widget):
-        """What the first layout shows as a menu is a panel here."""
+        """The menu of page_map.py is a panel here."""
         self.go_page("map")
         box = self.compass_menu(lambda: self.cm_want("compass", False))
         for m in ("start", "end", "top", "bottom"):
@@ -1240,7 +1240,7 @@ class ChartMap:
 
     # ------------------------------------------------------------------ keeping things in the free part of the map
     def place_facts(self):
-        """The text of the first layout's card, taken apart: distance and direction large, one fact a line, coordinates last."""
+        """The text of the card of page_map.py, taken apart: distance and direction large, one fact a line, coordinates last."""
         lat, lon = self.selected
         facts, where = [], fmt_latlon(lat, lon)
         for line in self.info_body.get_label().split("\n"):

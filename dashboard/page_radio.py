@@ -16,7 +16,7 @@ from geo import dist_bearing, km_apart, to_grid
 from mapview import grid_centre
 from page_map import BAND_NAMES
 from ui import (L, ago, button, card, channel_button, clear, dropdown, esc, hbox, keyboard_on_focus, page_grid, row, scrolled,
-                snr_chip, tile, toggle_group, vbox)
+                tile, toggle_group, vbox)
 
 BAND_RANGE = {b[0]: (b[1], b[2]) for b in radio.BANDS}
 MODES = ["All modes", "FT8", "FT4", "JS8", "WSPR", "CW", "PSK31", "RTTY", "FST4", "Q65", "MSK144"]
@@ -205,6 +205,7 @@ class RadioPage:
         self.map.queue_draw()
         return False
 
+    # ------------------------------------------------------------------ refresh
     def show_psk(self):
         """The reports on the map."""
         self.set_layer("psk", True)
@@ -212,7 +213,6 @@ class RadioPage:
         self.map.set_center(self.map.lat, self.map.lon, min(self.map.zoom, 3.5))
         self.open_list("psk")
 
-    # ------------------------------------------------------------------ refresh
     def on_band(self, f, dev=None, at=None):
         """A band key: the transceiver goes there, or a receiver listens there if that is what is plugged in or chosen."""
         if dev is None:
@@ -358,22 +358,6 @@ class RadioPage:
                 self.aprs_list.append(row("<span alpha='60%'>No stations yet</span>",
                                           "Turn APRS on (switch above). Online it fills in within a minute."))
         self.refresh_propagation()
-
-    def fill_decodes(self, rows):
-        clear(self.dec_list)
-        for ts, call, grid, snr, freq, bnd, mode, src in rows:
-            r = row(f"{esc(call)}  <span alpha='55%'>{esc(grid or '')}</span>",
-                    f"{time.strftime('%H:%M', time.localtime(ts))} · {bnd} {esc(mode or '')}"
-                    + (f" · {units.far((dist_bearing(*self.me, *grid_centre(grid))[0]) * 1000)}"
-                       if self.me and grid and grid_centre(grid) else ""),
-                    right=snr_chip(snr))
-            sp = next((s for s in self.stations if s["call"] == call), None)
-            if sp:
-                r.item = ("spot", sp)
-            self.dec_list.append(r)
-        if not rows:
-            self.dec_list.append(row("<span alpha='60%'>No decodes in the last hour</span>",
-                                     "Start WSJT-X or JS8Call with the radio connected."))
 
     def refresh_propagation(self):
         s = self.prop.get("solar")

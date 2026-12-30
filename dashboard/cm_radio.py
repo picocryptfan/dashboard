@@ -1,6 +1,6 @@
-"""The receiver section of the second layout: Listen, Scan, Frequencies, Identify, Decode, Satellites, Transmit, PortaPack.
+"""The receiver section: Listen, Scan, Frequencies, Identify, Decode, Satellites, Transmit, PortaPack.
 
-The first layout's code (page_sdr.py, sdr_ui.py, page_freqs.py, page_signals.py) makes the widgets and does the work; here each part
+page_sdr.py, sdr_ui.py, page_freqs.py and page_signals.py make the widgets and do the work; here each part
 gets a page of its own that fits the screen, and what is only drawn differently is drawn anew.
 """
 import math
@@ -107,7 +107,7 @@ def slider(title, scale, beside=None):
 
 
 def tick_row(word, switch):
-    """A switch of the first layout, with its name, in a row of 40."""
+    """A switch of a page_ file, with its name, in a row of 40."""
     return hbox(L(word, "body", wrap=False, hexpand=True, ellipsize=3), take(switch), spacing=8, cls="slim")
 
 

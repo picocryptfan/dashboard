@@ -535,7 +535,7 @@ class MapPage:
             self.toast("Add at least one point")
             return
         water = self.state.get("base") == "marine"
-        r = marine.planned(pts, self.declination(), water, self.map.renderer)
+        r = marine.planned(pts, self.declination(), water, self.map.renderer, self.water_need())
         self.plan_btn.set_active(False)
         self.selected = pts[-1]
         self.sel_kind, self.sel_obj = "point", "Planned route"
@@ -1123,15 +1123,16 @@ class MapPage:
             else:
                 ln += f" · at 5 kn {self.fmt_ttg(nm / 5)}"
             lines.append(ln)
+            if r.get("shoal") and r.get("need"):
+                lines.append(self.shoal_words(r["shoal"], r["need"]))
             if r.get("land_legs"):
                 lines.append(warn("<b>Crosses land on leg " + ", ".join(map(str, r["land_legs"])) + "</b>"))
             if r.get("shallow_legs"):
-                lines.append(warn("<b>Very shallow on leg " + ", ".join(map(str, r["shallow_legs"])) + "</b>, by the chart's colours"))
+                lines.append(warn("<b>May be too shallow on leg " + ", ".join(map(str, r["shallow_legs"])) + "</b>: at lowest tide the chart promises less than "
+                                  + (f"the {units.depth(r['need'])} your boat needs" if r.get("need") else units.depth(marine.ANY_BOAT_M))))
             if r.get("planned") and not r["land_checked"]:
                 lines.append(warn("Not checked for land: there is no offline coastline data"))
-            lines.append("<span alpha='70%'>" + ("" if r.get("land_legs") or r.get("over_land") or r.get("planned")
-                                                  else "Stays off land using offline coastlines. ")
-                         + "Not for navigation: use the chart and a lookout.</span>")
+            lines.append("<span alpha='70%'>Not for navigation: use the chart and a lookout.</span>")
         elif mine and r.get("direct") and r.get("planned"):
             kmh = (self.speed or 0) * 3.6
             ln = f"Planned route <b>{units.far(r['km'] * 1000)}</b> · {len(r['legs'])} legs"
@@ -1230,7 +1231,7 @@ class MapPage:
         if kind == "direct":
             self.route_done(*marine.direct(a, b, self.declination()), n)
             return
-        self.toast({"marine": "Working out a water route (stays off land)…",
+        self.toast({"marine": "Working out a water route…",
                     "trail": "Finding a trail/footpath route offline…"}.get(kind, "Calculating road route offline…"))
         self.find_route(kind, a, b, lambda r, err: self.route_done(r, err, n))
 
@@ -1468,9 +1469,6 @@ class MapPage:
             [sys.executable, anchor_watch.__file__, "--test"]), "big"))
         pop.set_child(v)
         pop.popup()
-
-    def anchor_place(self):
-        return (*self.me, "device")
 
     def on_anchor_drop(self, radius, pop):
         pop.popdown()

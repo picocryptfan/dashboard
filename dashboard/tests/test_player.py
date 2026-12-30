@@ -20,9 +20,10 @@ for f in films:
 if os.path.exists(f"{D}/s"):
     os.unlink(f"{D}/s")
 p = subprocess.Popen([*dashcam.player(films, True)[:-4], f"--input-ipc-server={D}/s", "--", *films])
-for _ in range(80):
+for _ in range(400):                    # up to 40 s: on a busy computer it takes long to come up
     if os.path.exists(f"{D}/s"):
         break
+    assert p.poll() is None, "the player didn't start"
     time.sleep(0.1)
 s = socket.socket(socket.AF_UNIX)
 s.connect(f"{D}/s")

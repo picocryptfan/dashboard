@@ -19,6 +19,18 @@ if __name__ == "__main__":
     units.use({"units": {"far": "furlong"}})
     assert units.FAR == "km" and units.HEIGHT == "ft" and units.SEA == "nm"
     assert (units.fast(52.4), units.fast(4.46), units.fast(0), units.land(10)) == ("52 km/h", "4.5 km/h", "0 km/h", 10)
+    for u, four, need, chart in (("ft", 1.219, "4 ft", "6.6 ft (2 m)"), ("m", 4, "1.2 m", "2 m")):       # a boat's draft
+        units.use({"units": {"height": u}})
+        assert units.read_depth("4") == four and units.read_depth(" 4 FT ") == units.read_depth("4'") == 1.219 and units.read_depth("1,2 m") == 1.2
+        assert units.read_depth("") is None and (units.depth(1.2192), units.chart_depth(2)) == (need, chart) and units.chart_depth(0) == f"0 {u}"
+        for d in (0.3, 1.2, 1.9, 2.6):
+            assert abs(units.read_depth(units.depth(d)) - d) < 0.06
+        for wrong in ("deep", "-1", "400", "nan", "3 4"):
+            try:
+                units.read_depth(wrong)
+            except ValueError:
+                continue
+            raise AssertionError(wrong)
     units.use({})
     say = lambda p, sea=False: "{1:g} {2}".format(*units.ruler(p, sea))       # noqa: E731
     assert [say(p) for p in (0.3, 1, 3, 9, 40, 700)] == ["50 m", "100 m", "500 m", "1 km", "5 km", "100 km"], [say(p) for p in (0.3, 1, 3, 9, 40, 700)]

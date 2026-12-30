@@ -1,4 +1,4 @@
-"""What the second layout works out by itself: countries of callsigns, words for a Mayday, heights and times on a trail, its drawings."""
+"""What the cm_ files work out by themselves: countries of callsigns, words for a Mayday, heights and times on a trail, its drawings."""
 import os
 import sys
 
@@ -49,7 +49,7 @@ def test_drawings():
                 s = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
                 draw(cairo.Context(s))
                 assert any(s.get_data()), (look.now, w)
-    look.now = "cards"
+    look.now = "night"
 
 
 if __name__ == "__main__":

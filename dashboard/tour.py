@@ -11,12 +11,12 @@ each, then closes. It makes up its own GPS position and can't change any saved d
   TD_TOUR_ALARM=1                          what the anchor alarm looks like (without the sound)
   TD_TOUR_WX="lat,lon,zoom;hours;base"     the weather map: every kind, then a place on it, then playing
   TD_TOUR_PANELS=1                         layer and list panels, place cards (ship, aircraft), route planning
-  TD_TOUR_CHART=1                          every panel of the second layout's map (with TD_LAYOUT=chart)
+  TD_TOUR_CHART=1                          every panel's map
   TD_TOUR_HAM=1                            made-up stations, reports and contacts for the amateur pages
   TD_TOUR_WARNED=1                         made-up weather warnings and a marine broadcast that was written down
   TD_TOUR_RADIO=1                          made-up signals, messages and sensors on the receiver's pages; or some of its panels: filters,edit
   TD_TOUR_CX=1                             a made-up radio of a connector: every kind of page, connecting, Stop (tests/pretend-radio)
-  TD_TOUR_PARTS=1                          the settings of the second layout part by part, saved maps, an answer, a book (or some of them: hazards,saved)
+  TD_TOUR_PARTS=1                          the settings part by part, saved maps, an answer, a book (or some of them: hazards,saved)
   TD_TOUR_ASK="question"                   ask the assistant
   TD_TOUR_SEARCH="tim|gas!|..."            type this into the search on the map (!: and press Enter)
   TD_TOUR_POS="lat,lon"                    the made-up position (Toronto)
@@ -47,15 +47,12 @@ import voicenav
 from datalayers import FROM
 from wxlayer import ORDER
 
-PAGES = "map radio log weather sdr freqs docs ask downloads system".split()
 
 
 def pages(app):
     """[(section, page)] of the layout in use."""
-    if app.layout == "chart":
-        from cm_shell import SECTIONS
-        return [(s[0], p) for s in SECTIONS for p, _ in s[3] if p != "wxmap"]
-    return [(p, p) for p in PAGES]
+    from cm_shell import SECTIONS
+    return [(s[0], p) for s in SECTIONS for p, _ in s[3] if p != "wxmap"]
 
 
 # a made-up sky: number, height, direction, strength, used
@@ -218,18 +215,15 @@ def print_min_size(app):
     def least(w, way):
         return w.measure(way, -1)[0]
     whole = app.win.get_content()
-    if app.layout == "chart":           # the longest things the strip ever has to say, all at once ("weak" once pushed the keys off the screen)
-        for w, text in ((app.my_grid, "MM88mm88"), (app.my_grid_x, "14,440 ft"), (app.my_sub, "48.888°N 168.888°W"), (app.spd_lbl, "188"), (app.chip_wx, "-28°  WSW 88"),
-                        (app.cm_sats, "weak"), (app.chip_bat, "88"), (app.cm_bat_time, "28 h 55"), (app.clock_loc, "20:58"), (app.clock_utc, "20:58Z")):
-            w.set_text(text)
-        app.cm_bat_time.set_visible(True)
-        app.cm_cam_cell.set_visible(True)
-        parts = whole.get_child()
-        named = ("strip", parts.get_first_child()), ("sections", parts.get_last_child()), ("map", app.stack.get_child_by_name("map")), \
-            *((f"panel {n}", p) for n, p in app.cm_panels.items())
-    else:
-        content = whole.get_last_child()
-        named = ("rail", whole.get_first_child()), ("content", content), ("topbar", content.get_first_child())
+    # the longest things the strip ever has to say, all at once ("weak" once pushed the keys off the screen)
+    for w, text in ((app.my_grid, "MM88mm88"), (app.my_grid_x, "14,440 ft"), (app.my_sub, "48.888°N 168.888°W"), (app.spd_lbl, "188"), (app.chip_wx, "-28°  WSW 88"),
+                    (app.cm_sats, "weak"), (app.chip_bat, "88"), (app.cm_bat_time, "28 h 55"), (app.clock_loc, "20:58"), (app.clock_utc, "20:58Z")):
+        w.set_text(text)
+    app.cm_bat_time.set_visible(True)
+    app.cm_cam_cell.set_visible(True)
+    parts = whole.get_child()
+    named = ("strip", parts.get_first_child()), ("sections", parts.get_last_child()), ("map", app.stack.get_child_by_name("map")), \
+        *((f"panel {n}", p) for n, p in app.cm_panels.items())
     for name, w in (("window", whole), *named):
         print(f"min size {name}: {least(w, Gtk.Orientation.HORIZONTAL)} x {least(w, Gtk.Orientation.VERTICAL)}")
     room = app.stack.get_width()
@@ -239,7 +233,7 @@ def print_min_size(app):
             page = page.get_child()
         need = least(page, Gtk.Orientation.HORIZONTAL)
         print(f"min width page {name}: {need}" + (f"  TOO WIDE for {room}" if need > room else "")
-              + (f", height {least(page, Gtk.Orientation.VERTICAL)}" if name in ("gps", "prop", "azimuth") or app.layout == "chart" else ""))
+              + f", height {least(page, Gtk.Orientation.VERTICAL)}")
         if need > room and os.environ["TD_MEASURE"] == "2":
             widest(page, room, "  ")
     w, h = least(app.win.get_content(), Gtk.Orientation.HORIZONTAL), least(app.win.get_content(), Gtk.Orientation.VERTICAL)
@@ -390,13 +384,12 @@ class Tour:
     def tablet_part(self, a):
         """The parts of the settings, and the pages that need something to show first."""
         app = self.app
-        if a == "credits" and app.layout == "cards":
-            app.go_page("system")
-            app.show_credits()
-        elif a in ("you", "maps", "sound", "warnings", "hazards", "credits"):
+        if a in ("you", "maps", "sound", "warnings", "hazards", "credits"):
             app.go_page("settings")
             list(app.cm_set_keys.values())[("you", "units", "maps", "sound", "warnings", "hazards", "credits").index(a) + 1].set_active(True)
             if a == "hazards":
+                app.settings.update(draft_m=1.2, keel_m=0.6)        # a made-up boat, never the user's
+                app.fill_draft()
                 app.hz_rows.set_visible(True)
         elif a.startswith("coast"):             # "coast": a text; "coast fax": what can be chosen for charts, while one comes in
             import sdr_jobs
@@ -806,7 +799,7 @@ class Tour:
         if env("TD_TOUR_CX"):
             steps += [("connector", k, None) for k in (env("TD_TOUR_CX").split(",") if env("TD_TOUR_CX") != "1" else ("nothing", "connect", "Everything", "settings", "heard", "Plain", "Receiver", "None", "list", "who", "have", "tap", "stop", "stop map", "hold", "marks", "distress", "distress map"))]
         if env("TD_TOUR_PARTS"):
-            steps += [("part", k, None) for k in ("credits",)] if self.app.layout == "cards" else [("part", k, None) for k in ("you", "maps", "sound", "warnings", "hazards", "credits", "version", "version new", "coast", "coast fax", "saved", "answer", "wrong", "wrong lightning", "book") if env("TD_TOUR_PARTS") == "1" or k in env("TD_TOUR_PARTS").split(",")]
+            steps += [("part", k, None) for k in ("you", "maps", "sound", "warnings", "hazards", "credits", "version", "version new", "coast", "coast fax", "saved", "answer", "wrong", "wrong lightning", "book") if env("TD_TOUR_PARTS") == "1" or k in env("TD_TOUR_PARTS").split(",")]
         if env("TD_TOUR_ASK"):
             steps += [("ask", "q", env("TD_TOUR_ASK"))] + [("wait", i, None) for i in range(5)]
         if env("TD_TOUR_ALARM"):
@@ -822,8 +815,8 @@ class Tour:
             steps += [("data", i, d.split(";")) for i, d in enumerate(env("TD_TOUR_DATA").split("|"))]
         if env("TD_TOUR_SEARCH"):
             steps += [("search", i, t) for i, t in enumerate(env("TD_TOUR_SEARCH").split("|"))]
-        if env("TD_TOUR_HAZARDS"):
-            steps += [("hazard", k, None) for k in ("pick", "shallow", "around", "list", "quebec", "warning", "ships", "notice", "harbour")]
+        if env("TD_TOUR_HAZARDS"):          # 1, or some of them: shoal,shoal2
+            steps += [("hazard", k, None) for k in ("pick", "shallow", "around", "shoal", "shoal2", "list", "quebec", "warning", "ships", "notice", "harbour") if env("TD_TOUR_HAZARDS") == "1" or k in env("TD_TOUR_HAZARDS").split(",")]
         if env("TD_TOUR_PROP"):
             steps += [("prop", k, None) for k in ("Europe", "Nearby (to 400 km)", "map")]
         if env("TD_TOUR_WX"):
@@ -1027,7 +1020,7 @@ class Tour:
         return False
 
     def chart(self, app, name):
-        """One panel of the second layout after the other. Nothing here is saved: the test copy can't write."""
+        """One panel after the other. Nothing here is saved: the test copy can't write."""
         lat, lon = self.pos
         if self.popup:
             self.popup.popdown()
@@ -1270,6 +1263,22 @@ class Tour:
             app.select(43.6540, -79.3810)
             app.on_route()
             app.map.set_center(43.75, -79.42, 10.5)
+        elif what == "shoal":
+            app.settings.update(draft_m=1.8, keel_m=1.2)
+            app.set_base("marine")
+            app.select(43.5930, -79.2600)
+            app.on_route()
+            app.map.set_center(43.62, -79.32, 11.5)
+        elif what == "shoal2":                      # what the card says when there is no way around one
+            app.settings.update(draft_m=1.8, keel_m=1.2)
+            app.set_base("marine")
+            app.select(43.5930, -79.2600)
+            r, _err = app.water_route(self.pos, (43.5930, -79.2600), 0.0)
+            r.update(shoal={"at": (43.6150, -79.3500), "least": 2, "km": 0.5}, note="", dest=(43.5930, -79.2600))
+            app.route_n += 1
+            app.route_done(r, "", app.route_n)
+            app.list_btn.set_active(False)
+            app.select(43.5930, -79.2600)
         elif what == "list":
             app.on_clear()
             app.open_list("hazards")

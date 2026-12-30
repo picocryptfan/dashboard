@@ -20,7 +20,7 @@ class SatellitePage:
     SAT_ROOM = 60, 96, 232, 96          # what the frame leaves free at the top, right, bottom and left: here the bar lies below it
 
     def build_satellite_bar(self):
-        """The widgets, and the bar of the first layout."""
+        """The widgets, and a bar for them."""
         self.sat_areas = satellite.Areas(lambda: GLib.idle_add(self.sat_changed), feeds.Online.ok)
         self.sat_lists, self.sat_due, self.sat_box, self.sat_seen = [], 0, None, None
         self.sat_size = L("", "value-m", wrap=False)

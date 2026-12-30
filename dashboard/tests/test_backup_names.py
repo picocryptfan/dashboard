@@ -23,6 +23,7 @@ class Page(page_system.__dict__[next(n for n, c in vars(page_system).items() if 
     def show_backup(self, text=None, busy=False): self.said.append(text)
     def write_state(self): pass
     def in_background(self, work, done): self.got = work()
+    def cx_unless_busy(self, do, _anyway): do()
 
 
 with tempfile.TemporaryDirectory() as t:

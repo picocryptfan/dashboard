@@ -26,16 +26,6 @@ from rewind_ui import RewindKeys
 from ui import (L, ago, button, card, clear, dropdown, esc, face, hbox, icon_button, keyboard_on_focus, spawn,
                 steady, toggle_group, vbox)
 
-TOOLS_CSS = """
-scale.sdr-scale { min-height: 46px; }
-scale.sdr-scale slider { min-width: 30px; min-height: 30px; }
-scale.sdr-scale value { font-feature-settings: "tnum"; min-width: 70px; }
-.sdr-status { font-size: 19px; font-weight: 600; font-feature-settings: "tnum"; }
-button.rec-on { background-color: #c93338; color: white; }
-button.lock-on { background-color: #7f1d1d; color: #fecaca; }
-button.ibtn { min-width: 58px; min-height: 52px; border-radius: 10px; padding: 0 8px; font-weight: 600; }
-.memrow { padding: 4px 2px; }
-"""
 MODE_LABELS = ["FM", "AM", "WFM", "USB", "LSB"]          # same order as sdr_banks.MODES
 SCAN_STEPS = [5_000, 6_250, 8_330, 10_000, 12_500, 15_000, 25_000, 50_000, 100_000]
 RANGE_PRESETS = [  # label, start MHz, stop MHz, step Hz, mode
@@ -89,10 +79,6 @@ def ibtn(label, cb, cls="", tip=None, icon=None):
 class SdrTools(RewindKeys):
     # ================================================================== setup
     def sdr_tools_init(self):
-        if self.layout == "cards":
-            prov = Gtk.CssProvider()
-            prov.load_from_string(TOOLS_CSS)
-            Gtk.StyleContext.add_provider_for_display(self.win.get_display(), prov, 810)
         self.banks = sdr_banks.Banks()
         self.bank_sel = self.settings.get("bank_sel") if self.settings.get("bank_sel") in self.banks.names() \
             else (self.banks.names() or ["Starter"])[0]
@@ -435,29 +421,6 @@ class SdrTools(RewindKeys):
             self.bank_sel = names[i]
             self.fill_bank_list()
             self._save_later()
-
-    def fill_bank_list(self):
-        clear(self.bank_list)
-        b = self.banks.get(self.bank_sel) if self.bank_sel else None
-        mems = b["memories"] if b else []
-        for i, m in enumerate(mems):
-            locked = m.get("skip") or self.banks.locked(m["hz"])
-            sub = esc(sdr_banks.describe(m)) + (f"  <span alpha='60%'>{esc(m['notes'][:80])}</span>"
-                                                 if m.get("notes") else "")
-            title = f"<b>{esc(m['name'])}</b>" + ("  <span foreground='#f87171'>skip</span>" if locked else "")
-            play = ibtn(None, lambda m=m: self.sdr_listen_memory(m), "accent-btn", "Listen", "play_arrow-fill")
-            edit = ibtn("Edit", lambda i=i: self.sdr_edit_memory(self.bank_sel, i))
-            t = L(title, "row-title", markup=True)
-            v = vbox(t, L(sub, "row-sub", markup=True), spacing=1, hexpand=True, valign=Gtk.Align.CENTER)
-            r = Gtk.ListBoxRow(child=hbox(play, v, edit, spacing=10, cls="memrow"), activatable=True)
-            r.mem_index = i
-            self.bank_list.append(r)
-        if not mems:
-            self.bank_list.append(Gtk.ListBoxRow(child=L(
-                "This bank is empty. Tap + Memory, or Save while listening, on the waterfall or on a scan hit.",
-                "row-sub"), activatable=False))
-        self.bank_lbl.set_text(f"{len(mems)} memories · {len(self.banks.data['lockouts'])} frequencies locked out "
-                               "of scanning")
 
     def on_bank_row(self, lb, row):
         b = self.banks.get(self.bank_sel)

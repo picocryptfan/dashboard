@@ -28,12 +28,21 @@ class Sea:
     """land(x, y), chart(x, y): what is at a place, for whole arrays of metres. chart None: no saved charts."""
     shapes = True
 
-    def __init__(self, land, chart=None, bridges=()):
-        self.land, self.chart = land, chart
+    def __init__(self, land, chart=None, bridges=(), depths=None, fine=True):
+        """depths(x, y): the numbers in marine.DEPTHS, 0 = not known. fine: from a harbour chart."""
+        self.land, self.chart, self.depths = land, chart, depths
+        marine._depth_grid = lambda r, s, w, n, e, W, H: (r.cells(r.depths, s, w, n, e, W, H).astype(np.uint8) if r.depths
+                                                          else np.zeros((H, W), np.uint8), np.full((H, W), fine))
+        marine._along = lambda r, src, c, z, lat, lon: self.line(r.chart if src == "chs" else r.depths, lat, lon, fine)
         marine._land_grid = lambda r, s, w, n, e, W, H, thicken=True: r.cells(r.land, s, w, n, e, W, H).astype(bool)
         marine._chart_grid = lambda r, s, w, n, e, W, H: (r.cells(r.chart, s, w, n, e, W, H).astype(np.uint8) if r.chart
                                                           else np.zeros((H, W), np.uint8))
         marine._all_bridges = np.array([(*ll(*a), *ll(*b)) for a, b in bridges], np.float32).reshape(-1, 4)
+
+    @staticmethod
+    def line(what, lat, lon, fine):
+        x, y = xy(lat, lon)
+        return (np.broadcast_to(what(x, y), x.shape).astype(np.uint8) if what else np.zeros(len(x), np.uint8)), np.full(len(x), fine)
 
     @staticmethod
     def cells(what, s, w, n, e, W, H):
@@ -73,6 +82,16 @@ def test_around_a_rock():
     assert along(r)[:, 1][abs(along(r)[:, 0]) < 60].max() < -360
 
 
+def test_a_slanting_way_is_one_leg():
+    """Straight through a gap one cell wide, in all four diagonal directions, from even and odd cells: not a leg for every cell."""
+    for dy, dx in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
+        for y0, x0 in ((40, 40), (41, 40), (40, 41), (41, 41)):
+            path = [(y0 + dy * k, x0 + dx * k) for k in range(30)]
+            risk = np.full((100, 100), marine.NEAR_SHORE, np.uint8)
+            risk[tuple(np.array(path).T)] = 0
+            assert marine._simplify(marine._Straight(np.ones((100, 100), bool), risk, path, 20, 20)) == [0, 29], (dy, dx, y0, x0)
+
+
 def test_only_way_leads_past_it():
     channel = Sea(lambda x, y: (abs(x) < 1000) & (abs(y) > 80), lambda x, y: np.ones_like(x))
     r = go(channel, (-4000, 0), (4000, 0), dangers=[danger(0, 0)])
@@ -105,6 +124,48 @@ def test_shallow_water():
     assert len(r["legs"]) == 1 and "crosses charted very shallow" in r["note"]
     r = go(Sea(lambda x, y: x > 1e9), (-3000, 0), (3000, 0))
     assert "weren't checked" in r["note"]
+
+
+def test_what_the_boat_needs():
+    """Bars across the way, with a gap 1.5 km to the south: 1 = 10 m or more, 2 = 5 m, 3 = 2 m, 4 = less."""
+    def sea(bar, gap=1, map_says=3, fine=True):
+        return Sea(lambda x, y: x > 1e9, lambda x, y: np.full(np.shape(x), map_says), depths=lambda x, y: np.where((abs(x) < 200) & (y > -1500), bar, gap), fine=fine)
+
+    def south(r):
+        p = along(r)
+        return p[abs(p[:, 0]) < 180, 1].max() < -1490
+    for bar, need, around in ((2, 4.5, False), (3, 4.5, True), (3, 1.9, False), (4, 1.9, True), (2, 6, True), (4, None, True), (3, None, False)):
+        r = go(sea(bar), (-3000, 0), (3000, 0), need=need)
+        assert south(r) == around and not r["shoal"], (bar, need, r["note"])
+        assert "or more on the chart" in r["note"] if need else "avoids drying flats" in r["note"], r["note"]
+    r = go(sea(3, 3), (-3000, 0), (3000, 0), need=4.5)              # no way around: said, with the place and how deep it is for sure
+    assert r["shoal"]["least"] == 2 and r["shoal"]["km"] > 4 and "or more on the chart" not in r["note"], r
+    assert all("may be too shallow" in x["text"] for x in r["steps"])
+    r = go(sea(4, 3), (-3000, 0), (3000, 0), need=4.5)              # and the lesser evil of the two
+    assert south(r) and r["shoal"]["least"] == 2
+    r = go(sea(0, 0), (-3000, 0), (3000, 0), need=4.5)              # only the map's own colours: "2 to 30 m" is no answer, and said to be none
+    assert r["shoal"] is None and "too rough to tell" in r["note"] and len(r["legs"]) == 1, r["note"]
+    r = go(sea(4, 1, fine=False), (-3000, 0), (3000, 0), need=4.5)  # a coastal chart's "0 to 20 m" isn't one either, and no reason for a long way round
+    assert r["shoal"] is None and not south(r) and "too rough to tell" in r["note"], r["note"]
+    r = go(sea(2, 1, fine=False), (-3000, 0), (3000, 0), need=4.5)  # but what it promises holds
+    assert r["shoal"] is None and "or more on the chart" in r["note"], r["note"]
+    r = go(sea(0, 0), (-3000, 0), (3000, 0), need=1.9)
+    assert r["shoal"] is None and "or more on the chart" in r["note"], r["note"]
+    r = go(sea(1, 1, 1), (-3000, 0), (3000, 0), need=12)            # deep on the map means 30 m
+    assert r["shoal"] is None and "or more on the chart" in r["note"], r["note"]
+    r = go(sea(1, 1), (-3000, 0), (3000, 0), need=12)
+    assert r["shoal"]["least"] == 10
+    for need, legs in ((4.5, [1]), (1.9, []), (None, [])):
+        assert marine.planned([ll(-3000, 0), ll(3000, 0), ll(3000, 3000)], 0, True, sea(3), need)["shallow_legs"] == legs
+    assert marine.planned([ll(-3000, 0), ll(3000, 0)], 0, True, sea(0, 0), 4.5)["shallow_legs"] == []
+    small = Sea(lambda x, y: x > 1e9, lambda x, y: np.full(np.shape(x), 3), depths=lambda x, y: np.where((abs(x - 40_000) < 90) & (abs(y) < 90), 3, 1))
+    r = marine.planned([ll(-60_000, 0), ll(60_000, 0)], 0, True, small, 4.5)       # a small one, on a leg so long that its cells are coarser
+    assert r["shallow_legs"] == [1]
+    r = go(small, (-60_000, 0), (60_000, 0), need=4.5)              # and a route finds its way around it all the same
+    assert not any("shallow" in x["text"] for x in r["steps"])
+    p = along(r)
+    assert r["shoal"] is None and not ((abs(p[:, 0] - 40_000) < 90) & (abs(p[:, 1]) < 90)).any() and r["cell_m"] > 100, (r["note"], r["shape"])
+    assert r["km"] < 120.5
 
 
 def test_under_a_bridge():
@@ -167,8 +228,8 @@ def test_random_seas():
 
 def test_which_dangers():
     h = {"id": "a", "kind": "shallow", "pts": [ll(0, 0)], "source": "coastguard", "depth_m": 4.3, "quiet": False}
-    assert hazards.in_the_way(h, NOW) and not hazards.in_the_way(h, NOW, 1.2) and hazards.in_the_way(h, NOW, 3.5)
-    assert hazards.in_the_way({**h, "depth_m": 7, "quiet": True}, NOW, 6.5) and not hazards.in_the_way({**h, "depth_m": 7, "quiet": True}, NOW)
+    assert hazards.in_the_way(h, NOW) and not hazards.in_the_way(h, NOW, 4.3) and hazards.in_the_way(h, NOW, 4.4)
+    assert hazards.in_the_way({**h, "depth_m": 7, "quiet": True}, NOW, 7.5) and not hazards.in_the_way({**h, "depth_m": 7, "quiet": True}, NOW)
     assert not hazards.in_the_way({**h, "end": NOW - 5}, NOW) and not hazards.in_the_way({**h, "kind": "aid"}, NOW)
     own = {"id": "m1", "kind": "debris", "pts": [ll(0, 0)], "until": NOW + 5}
     assert hazards.in_the_way(own, NOW, 1) and not hazards.in_the_way(own, NOW + 9, 1)
@@ -178,7 +239,7 @@ def test_which_dangers():
 def test_a_deep_enough_place_stays_silent():
     for draft, loud in ((None, 1), (1.2, 0), (3.8, 1)):
         hz = hazards.Hazards("/nonexistent/hazards.json")
-        hz.draft = draft
+        hz.need = draft and draft + hazards.KEEL_M
         hz.set_reports("coastguard", {"at": NOW, "items": [{**danger(0, 0), "kind": "shallow", "depth_m": 4.3}]}, NOW)
         assert len(hz.update(NOW, *ll(-300, 0), 15, 90, "boat")) == loud, draft
 

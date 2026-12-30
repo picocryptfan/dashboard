@@ -123,7 +123,6 @@ class MapArea(Gtk.DrawingArea):
         self.rulers = None, None            # what they show, and their picture
         self.ruler_zero = None              # where on the screen they begin
         self.credit = ""                    # whose pictures the satellite map shows
-        self.ahead = app.layout == "chart"
         self.renderer = Renderer()
         self.renderer.fetcher = feeds.TileFetcher(lambda k: GLib.idle_add(self._tile_arrived))
         self.maker = MapMaker(self._render_done, self._tile_arrived, debug_log)
@@ -306,14 +305,14 @@ class MapArea(Gtk.DrawingArea):
         self.request_render(moved=True)
 
     def set_free(self, left=0, below=0):
-        """How much of the map a panel at the left and a ruler at the bottom cover (the second layout)."""
+        """How much of the map a panel at the left and a ruler at the bottom cover."""
         self.covered = left, below
 
     def beside(self):
         """From the middle of the map to where the place that matters belongs, on screen: the middle of the free part, and
         well below it while the map turns with a course that is being followed, because what matters then lies ahead."""
         left, below = self.covered
-        ahead = 0.2 * self.get_height() if self.ahead and self.rot and self.app.follow else 0
+        ahead = 0.2 * self.get_height() if self.rot and self.app.follow else 0
         return left / 2, ahead - below / 2
 
     def near_focus(self, lat, lon):

@@ -9,6 +9,7 @@ import tempfile
 HOME = tempfile.mkdtemp()
 os.environ["HOME"] = HOME
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import rescue  # noqa: E402
 import update  # noqa: E402
 
 
@@ -66,7 +67,7 @@ def test_put_in_and_back():
     said = update.put_in(top, here, before)
     assert "asked: --without-tabkeys, 1" in said and update.mine(here) == "0.2.0" and update.earlier(before) == "0.1.0"
     assert not os.path.exists(update.WORK), "tidied up"
-    update.back(here, before)
+    rescue.back(here, before)
     assert update.mine(here) == "0.1.0" and not os.path.exists(f"{here}/only_new.py") and os.path.exists(f"{here}/only_old.py")
 
 

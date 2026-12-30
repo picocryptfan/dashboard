@@ -190,12 +190,6 @@ class TrackPage:
             self.sheet_stack.set_visible_child_name("list")
             self.open_list("gpx")
 
-    def fit_points(self, pts):
-        s, n = min(p[0] for p in pts), max(p[0] for p in pts)
-        w, e = min(p[1] for p in pts), max(p[1] for p in pts)
-        zoom = math.log2(360 / max(e - w, (n - s) * 1.7, 2e-4) * (self.map.get_width() * 0.75) / 256)
-        self.map.set_center((s + n) / 2, (w + e) / 2, max(3, min(17, zoom)))
-
     def tk_points(self):
         """The points the chart shows: those of the chosen leg, or of the whole track."""
         legs = self.tk["legs"] if self.tk_leg is None else [self.tk["legs"][self.tk_leg]]

@@ -76,6 +76,10 @@ TILE_SOURCES = {
     "seamark": {"url": "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png", "max_age": 30 * 86400, "maxz": 18},
     # Canadian Hydrographic Service ENC charts (Open Government Licence; not for navigation)
     "chs": {"wms": "0,1,2,3,4,5,6,7,8,9,10,11,12", "wms_url": CHS_WMS, "max_age": 90 * 86400, "maxz": 17},
+    # only the depth areas of the same charts, with a new colour at 2, 5 and 10 m, for boat routes (marine.py): the map's own change at 2 and 30 m
+    "chsdepth": {"wms": "2", "wms_url": CHS_WMS, "max_age": 365 * 86400, "maxz": 13, "more": "&DISPLAY_PARAMS=" + urllib.parse.quote(json.dumps(
+        {"ECDISParameters": {"version": "10.6.2", "DynamicParameters": {"Parameter": [
+            {"name": "ShallowContour", "value": 2}, {"name": "SafetyContour", "value": 5}, {"name": "DeepContour", "value": 10}]}}}, separators=(",", ":")))},
     "radar": {"wms": "RADAR_1KM_RRAI", "max_age": 300, "maxz": 12, "mem_only": True},
     "lightning": {"wms": "Lightning_2.5km_Density", "max_age": 300, "maxz": 12, "mem_only": True},
     **satellite.SOURCES,
@@ -231,15 +235,15 @@ class TileFetcher:
                         del self.wanted[k]
             self.fetch(keys)
 
-    def fetch(self, keys, notify=True):
+    def fetch(self, keys, notify=True, timeout=None):
         """Download one tile, or several of one WMS source that fit in one picture. True if they were saved.
-        notify: the map is waiting for them, so they go before the downloads."""
+        notify: somebody is waiting for them, so they go before the downloads."""
         src = keys[0][0]
         conf = TILE_SOURCES[src]
         try:
             if "wms" in conf:
-                url = WMS.format(server=conf.get("wms_url", ECCC_WMS), layers=conf["wms"])
-                tiles = bigtiles.get(url, [k[1:] for k in keys], timeout=40 if notify else 90, urgent=notify)
+                url = WMS.format(server=conf.get("wms_url", ECCC_WMS), layers=conf["wms"]) + conf.get("more", "")
+                tiles = bigtiles.get(url, [k[1:] for k in keys], timeout=timeout or (40 if notify else 90), urgent=notify)
                 files = {(src, *k): bigtiles.png(t) for k, t in tiles.items()}
             elif "picture" in conf:
                 tiles = bigtiles.get(conf["picture"], [k[1:] for k in keys], timeout=40, pace=False)
@@ -822,8 +826,10 @@ def route(points, costing="auto", opts=None, heading=None, off_highway=False):
     url = f"{SCOUT}/v2/route?" + urllib.parse.urlencode({"json": json.dumps(body)})
     try:
         d = json.loads(http(url, timeout=120))
-    except Exception as e:
-        return None, f"Routing unavailable ({e.__class__.__name__})."
+    except ValueError:              # it answers in plain words when there is none
+        return None, "No way found: no road leads there from here, or the road map of this area isn't on the device."
+    except Exception:
+        return None, "The route finder on this device isn't answering. Try again in a moment."
     trip = d.get("trip")
     if not trip:
         return None, d.get("error", "No route found.")

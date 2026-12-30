@@ -7,7 +7,6 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 os.environ["TD_TOUR"] = tempfile.mkdtemp()
 os.environ["TD_PAGE"] = "map"
-os.environ.setdefault("TD_LAYOUT", "chart")
 sys.path[:0] = [os.path.join(HERE, ".."), HERE]
 import gi
 gi.require_version("Gtk", "4.0")

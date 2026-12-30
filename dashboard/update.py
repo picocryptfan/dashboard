@@ -13,11 +13,12 @@ import tarfile
 import urllib.request
 
 import missing
+import rescue
 import store
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.expanduser("~/.cache/gridsquare/update")
-BEFORE = os.path.expanduser("~/.local/share/gridsquare-before")
+BEFORE = rescue.BEFORE
 MOST = 300 << 20                # bytes: more than this is not the dashboard
 PARTS = re.compile(r"v?(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.?(\d+))?")
 
@@ -99,7 +100,7 @@ def put_in(top, here=HERE, before=BEFORE):
         if r.returncode or mine(here) != mine(f"{top}/dashboard"):
             raise RuntimeError(said[-400:] or "the installer stopped")
     except Exception:
-        back(here, before)
+        rescue.back(here, before)
         raise
     shutil.rmtree(WORK, ignore_errors=True)
     return said
@@ -107,15 +108,4 @@ def put_in(top, here=HERE, before=BEFORE):
 
 def earlier(before=BEFORE):
     """The version that was here before, when there is a way back to it."""
-    return mine(before) if os.path.isfile(f"{before}/gridsquare.py") else None
-
-
-def back(here=HERE, before=BEFORE):
-    """The version before is put in place again. What only the newer one had goes."""
-    if not os.path.isfile(f"{before}/gridsquare.py"):
-        raise ValueError("no earlier version is kept")
-    for path, _dirs, files in os.walk(here):
-        for f in files:
-            if not os.path.exists(os.path.join(before, os.path.relpath(os.path.join(path, f), here))) and f.endswith((".py", ".css", ".pyc")):
-                os.remove(os.path.join(path, f))
-    shutil.copytree(before, here, dirs_exist_ok=True, symlinks=True)
+    return mine(before) if rescue.kept(before) else None

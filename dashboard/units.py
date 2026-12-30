@@ -48,6 +48,36 @@ def height(m, near=1):
     return f"{round(v / near) * near:,.0f} {HEIGHT}"
 
 
+def depth(m):
+    """"4 ft", "6.5 ft", "1.2 m": for a boat's draft and the water under it."""
+    return f"{depth_number(m)} {HEIGHT}"
+
+
+def chart_depth(m):
+    """The same for what is on the chart, where the numbers are metres: "6.6 ft (2 m)"."""
+    return f"{depth(m)} ({m:.3g} m)" if HEIGHT == "ft" and m else depth(m)
+
+
+def depth_number(m):
+    return f"{m / FOOT if HEIGHT == 'ft' else m:.1f}".removesuffix(".0")
+
+
+def read_depth(text):
+    """Metres of what was typed: "4", "4 ft", "1,2 m"; a bare number is in the unit that is set. None for nothing, ValueError for anything else."""
+    t = text.strip().lower().replace(",", ".")
+    if not t:
+        return None
+    foot = HEIGHT == "ft"
+    for end, yes in (("feet", True), ("ft", True), ("'", True), ("metres", False), ("meters", False), ("m", False)):
+        if t.endswith(end):
+            t, foot = t.removesuffix(end).strip(), yes
+            break
+    v = float(t) * (FOOT if foot else 1)
+    if not 0 <= v < 40:
+        raise ValueError("not a depth of a boat")
+    return round(v, 3)
+
+
 def say_speed(mps):
     v, u = speed(mps)
     return f"{v:.0f} {'miles' if u == 'mph' else 'kilometres'} an hour"

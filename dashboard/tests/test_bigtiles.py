@@ -1,12 +1,14 @@
 """Checks cutting tiles out of one big picture, against a small map server on this computer that paints every pixel
 with its own place on the map. Run: python3 tests/test_bigtiles.py"""
 import io
+import json
 import os
 import sys
 import tempfile
 import threading
 import time
 import types
+import urllib.parse
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -23,6 +25,8 @@ import bigtiles  # noqa: E402
 import chart_fetch  # noqa: E402
 import feeds  # noqa: E402
 import govpace  # noqa: E402
+import marine  # noqa: E402
+from geo import tile_x, tile_y  # noqa: E402
 try:
     import topo_fetch
 except ImportError:         # only there for one region
@@ -196,6 +200,54 @@ def test_chart_download_waits_when_shut_out():
         chart_fetch.plan_area, chart_fetch.status, feeds.CHS_WMS, feeds.TILE_SOURCES["chs"], govpace.shut_out = old
     assert len(shut) == 2 and "not responding; trying again at" in said[1] and "3/3 saved" in said[-1], said
     assert asked == [(768, 256)]
+
+
+def test_depths_for_a_route():
+    """One picture for all of it, asked for with limits of its own; nothing twice, and nothing at all from a server that is closed."""
+    a, b, old = (43.62, -79.40), (43.60, -79.20), feeds.TILE_SOURCES["chsdepth"]
+    feeds.TILE_SOURCES["chsdepth"] = dict(old, wms_url=URL)
+    f = feeds.TileFetcher(lambda k: None)
+    try:
+        start()
+        assert "ShallowContour" in urllib.parse.unquote(old["more"]) and "{" not in old["more"]
+        assert marine.get_depths(f, a, b) and len(asked) == 1 and max(asked[0]) <= 4096, asked
+        s, w, n, e = marine._box(a, b)
+        z = 13
+        assert all(f.saved("chsdepth", z, x, y) for x in range(tile_x(w, z), tile_x(e, z) + 1) for y in range(tile_y(n, z), tile_y(s, z) + 1))
+        assert not marine.get_depths(f, a, b) and not marine.get_depths_along(f, [a, b]) and len(asked) == 1
+        far = [(43.62, -79.40), (43.4, -78.2), (43.6, -77.0)]           # too long for one picture: rough for all of it, in detail along the way
+        assert marine.get_depths(f, far[0], far[-1]) and len(asked) == 2
+        assert marine.get_depths_along(f, far) and 4 < len(asked) <= 12 and not marine.get_depths_along(f, far), asked
+        assert all(f.saved("chsdepth", 13, tile_x(o, 13), tile_y(t, 13)) for t, o in far) and not f.saved("chsdepth", 13, tile_x(-78.2, 13), tile_y(43.6, 13))
+        start()
+        with open(govpace.FILE, "w") as g:
+            json.dump({"gap": 0, "next": 0, "closed": time.time() + 60, "changed": 0}, g)
+        assert govpace.closed() and not marine.get_depths(f, (45, -80.9), (45.1, -80.7)) and not asked
+        start(lambda w, h: lambda d: b"no")
+        os.remove(govpace.FILE)
+        assert not govpace.closed() and not marine.get_depths(f, (45, -80.9), (45.1, -80.7)) and len(asked) == 1
+    finally:
+        feeds.TILE_SOURCES["chsdepth"] = old
+
+
+def test_depths_in_advance():
+    """Every zoom where there is a chart, the closest one only at the shallows."""
+    old, painted = (chart_fetch.status, feeds.TILE_SOURCES["chsdepth"]), (12, tile_x(-80.5, 12), tile_y(44.5, 12))
+    s, w, n, e = 44.48, -80.55, 44.55, -80.45
+    f, got = feeds.TileFetcher(lambda k: None), []
+    for z in range(9, 13):
+        for k in {(z, tile_x(x, z), tile_y(y, z)) for x in (w, -80.5, e) for y in (s, 44.5, n)}:
+            f._keep(("chs", *k), b"x", {})
+    real, chart_fetch.status = chart_fetch.fetch_tiles, lambda t: None
+    chart_fetch.fetch_tiles = lambda keys, label="", src="chs": got.append((src, keys))
+    for k, colour in ((painted, (158, 206, 252, 255)), ((12, painted[1] + 1, painted[2]), (221, 241, 238, 255)), ((12, painted[1] - 1, painted[2]), (0, 0, 0, 0))):
+        f._keep(("chsdepth", *k), bigtiles.png(Image.new("RGBA", (256, 256), colour)), {})
+    try:
+        chart_fetch.fetch_depths(s, w, n, e, "Lake")
+    finally:
+        chart_fetch.fetch_tiles, chart_fetch.status = real, old[0]
+    assert [keys[0][0] for _, keys in got] == [9, 10, 11, 12, 13] and {src for src, _ in got} == {"chsdepth"}
+    assert sorted(got[-1][1]) == sorted((13, 2 * painted[1] + i, 2 * painted[2] + j) for i in (0, 1) for j in (0, 1)), got[-1]
 
 
 def test_topo_tiles():

@@ -196,7 +196,7 @@ class TideChart(Gtk.DrawingArea):
 
 
 class WeatherPage:
-    WEATHER_PAGES = ("weather",)            # the second layout has more (cm_weather.py)
+    WEATHER_PAGES = ("weather",)            # more in cm_weather.py
 
     def build_weather_page(self):
         g = page_grid()

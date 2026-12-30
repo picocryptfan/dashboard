@@ -50,16 +50,19 @@ def main():
         new = mapareas.added()
         for i, b in enumerate(new, 1):
             follow_charts(*b, 15, f"New area {i} of {len(new)}")
+            fetch_depths(*b, f"New area {i} of {len(new)}")
         ours = mapareas.own("CHARTS")
         for name in mapareas.chosen().get("charts", []):
             if name in regions.CANADA:
                 follow_charts(*regions.CANADA[name][1], 15, name)
+                fetch_depths(*regions.CANADA[name][1], name)
         for i, (name, b, zm, hz) in enumerate(ours, 1):
             label = f"{name} ({i}/{len(ours)})"
             if zm:
                 fetch_area(*b, ZMIN, zm, hz, label)
             else:
                 follow_charts(*b, hz, label)
+            fetch_depths(*b, label)
         status("Done: all marine chart areas saved for offline use.")
         return
     fetch_area(*map(float, a[:4]), *((int(a[4]), int(a[5])) if len(a) >= 6 else (ZMIN, ZMAX)))
@@ -138,12 +141,36 @@ def follow_charts(s, w, n, e, zmax, label, z=FOLLOW_FROM):
         z += 1
 
 
-def fetch_tiles(keys, label=""):
+def fetch_depths(s, w, n, e, label):
+    """The depths for boat routes (marine.py), wherever there is a chart; closest in only where it is shallow somewhere."""
+    path = feeds.TileFetcher(lambda k: None).path
+    for z in range(9, 13):
+        level = [(z, x, y) for y in range(tile_y(n, z), tile_y(s, z) + 1) for x in range(tile_x(w, z), tile_x(e, z) + 1)]
+        level = [k for k in level if os.path.exists(path("chs", *k))]
+        fetch_tiles(level, f"{label}, depths", "chsdepth")
+    fetch_tiles([(z + 1, 2 * x + i, 2 * y + j) for z, x, y in level if shallow(path("chsdepth", z, x, y)) for i in (0, 1) for j in (0, 1)],
+                f"{label}, depths", "chsdepth")
+
+
+def shallow(path):
+    """Has this picture of depths any colour of less than 10 m?"""
+    try:
+        with Image.open(path) as im:
+            colours = im.convert("RGBA").getcolors(65536)
+            return any(n > 20 and c[3] > 127 and c[:3] in LESS for n, c in colours)
+    except (OSError, ValueError, SyntaxError):
+        return False
+
+
+LESS = {c for c, k in marine.DEPTH_COLOURS if k in (2, 3, 4)}
+
+
+def fetch_tiles(keys, label="", src="chs"):
     if not keys:
         return
     zmin, zmax = min(k[0] for k in keys), max(k[0] for k in keys)
     fetcher = feeds.TileFetcher(lambda k: None)
-    missing = [k for k in keys if not os.path.exists(fetcher.path("chs", *k))]
+    missing = [k for k in keys if not os.path.exists(fetcher.path(src, *k))]
     total, got, skipped = len(keys), len(keys) - len(missing), 0
     status(f"{label}: {total:,} chart tiles z{zmin}-{zmax}; {got:,} already saved")
     todo = deque(bigtiles.blocks(missing, BLOCK))
@@ -154,7 +181,7 @@ def fetch_tiles(keys, label=""):
             time.sleep(60)
             continue
         part = todo[0]
-        if fetcher.fetch([("chs", *k) for k in part], notify=False):
+        if fetcher.fetch([(src, *k) for k in part], notify=False):
             todo.popleft()
             got += len(part)
             fails = 0

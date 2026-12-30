@@ -1,4 +1,4 @@
-"""The library section of the second layout: Documents, with the books as keys first, and Ask, with the sources beside the answer."""
+"""The library section: Documents, with the books as keys first, and Ask, with the sources beside the answer."""
 import os
 import xml.etree.ElementTree as ET
 
@@ -78,7 +78,7 @@ class ChartLibrary(AddPage):
         self.cm_docs_show("read")
 
     def docs_opened(self):
-        """The first layout opens the server's list of books; here the books are keys, and nothing has to be loaded for them."""
+        """The books are keys, and nothing has to be loaded for them."""
         self.refresh_docs()
 
     def on_docs_search(self, *_):

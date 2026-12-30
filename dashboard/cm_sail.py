@@ -1,4 +1,4 @@
-"""The second layout's panel while steering by legs: on the water, or on foot in a straight line."""
+"""The panel while steering by legs: on the water, or on foot in a straight line."""
 import math
 import time
 
