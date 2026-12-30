@@ -160,8 +160,35 @@ def test_see(win, done):
         win.set_child(both)
         sides = [r.get_hadjustment() for r in (row, other)]
         GLib.timeout_add(200, lambda: (keys.get_last_child().set_active(True), group.set_active_name("29")) and False)
-        until(lambda: all(a.get_upper() > a.get_page_size() + 200 and a.get_value() > a.get_upper() - a.get_page_size() - 60 for a in sides), end,
+        until(lambda: all(a.get_upper() > a.get_page_size() + 200 and a.get_value() > a.get_upper() - a.get_page_size() - 60 for a in sides), early,
               lambda: [(a.get_value(), a.get_upper(), a.get_page_size()) for a in sides])
+
+    def early():
+        """The first look comes before the row has its width, as on a busy device."""
+        keys = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        for n in range(30):
+            keys.append(Gtk.ToggleButton(label=f"Key {n}", width_request=100, active=n == 29))
+        row = upright.SideList(keys)
+        looks, real = [], row.to_chosen
+
+        def first():
+            """It finds the key where it will be, but can't move there yet."""
+            looks.append(1)
+            if len(looks) > 1:
+                return real()
+            a, to = row.get_hadjustment(), Gtk.Adjustment.set_value
+            Gtk.Adjustment.set_value = lambda *_: None
+            try:
+                real()
+            finally:
+                Gtk.Adjustment.set_value = to
+            assert not row.placed
+            a.set_page_size(a.get_page_size() - 1)              # the width comes: "changed"
+            return False
+        row.to_chosen = first
+        win.set_child(row)
+        a = row.get_hadjustment()
+        until(lambda: len(looks) > 1 and a.get_value() > a.get_upper() - a.get_page_size() - 60, end, lambda: (looks, a.get_value(), a.get_upper()))
 
     def end():
         upright.phone = False

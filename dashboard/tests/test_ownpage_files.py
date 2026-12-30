@@ -51,8 +51,8 @@ class Window:
 def go(app):
     app.win, app.testing, app.conn = Gtk.ApplicationWindow(application=app, default_width=1280, default_height=568), True, types.SimpleNamespace(presses=itertools.count(1))
     found = types.SimpleNamespace(page={"name": "p", "file": "page/p.html"}, folder=top.name, internet=[], key="pf")
-    page = o.OwnPage(app, types.SimpleNamespace(found=found, status="running", out=[], put=lambda m: got.update(m["data"]) if isinstance(m.get("data"), dict) else None))
-    o.Gtk = types.SimpleNamespace(**{k: getattr(Gtk, k) for k in ("Box", "Settings", "GestureDrag", "EventControllerKey", "PropagationPhase")}, FileDialog=Window)
+    page = o.OwnPage(app, types.SimpleNamespace(found=found, status="running", out=[], put=lambda m: got.update(m["data"]) if isinstance(m.get("data"), dict) else None, page_over=lambda: None))
+    o.Gtk = types.SimpleNamespace(**{k: getattr(Gtk, k) for k in ("Box", "Settings", "EventControllerLegacy", "EventControllerKey", "PropagationPhase")}, FileDialog=Window)
     app.win.set_child(page)
     app.win.present()
     began, step = GLib.get_monotonic_time(), [0]

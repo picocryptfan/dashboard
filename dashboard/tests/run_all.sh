@@ -18,6 +18,8 @@ part snug timeout 60 tests/offscreen.sh python3 tests/test_snug.py &
 part player timeout 100 tests/offscreen.sh python3 tests/test_player.py &
 part ownpage_files timeout 60 tests/offscreen.sh python3 tests/test_ownpage_files.py &
 part rescue timeout 90 tests/offscreen.sh python3 tests/test_rescue.py &
+part let_go timeout 60 tests/offscreen.sh python3 tests/test_let_go.py &
+part held_in_page timeout 60 tests/offscreen.sh python3 tests/test_held_in_page.py &
 part upright timeout 60 tests/offscreen.sh python3 tests/test_upright.py &
 part here timeout 80 python3 tests/test_here.py &
 # four at a time: there are four processor threads, and with more the time limits would mean nothing

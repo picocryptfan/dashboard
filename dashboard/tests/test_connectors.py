@@ -70,6 +70,11 @@ for line in sys.stdin:
     elif t == "stop":
         log("stop")
         if bad == "deaf": continue
+        if bad == "words" and R.until:                          # the page of this radio hands over a text word by word, and doesn't hear of Stop
+            unkey("stop")
+            def more():
+                if S["left"] > 0 and not R.until: S["left"] -= 1; R.until = time.monotonic() + 9; log("sending"); state()
+            threading.Timer(0.7, more).start()
         if bad == "foot":
             time.sleep(1.6)
             tell(type="refused", id=i, why="Its own key is held down.")
@@ -333,6 +338,70 @@ def test_stop_while_it_starts():
     b.radio.end()
 
 
+def test_two_wishes_at_once():
+    """A page asks while the radio has just said what it can: the later wish is the last one its program hears."""
+    b = Bench()
+    r = b.running()
+    real, r.wanted = r.put, None
+
+    def slow(m, **k):
+        if m.get("list") == []:
+            time.sleep(0.4)
+        real(m, **k)
+    r.put = slow
+    other = threading.Thread(target=r.say_wants)
+    other.start()
+    time.sleep(0.1)
+    r.want("page", ["meter"])
+    other.join()
+    b.until(lambda: b.log().count('want ["meter"]') == 1, "the page's wish")
+    time.sleep(0.2)
+    assert b.log()[-1] == 'want ["meter"]' and r.wanted == ["meter"], b.log()
+    r.end()
+
+
+def test_stop_counts_until_the_next_touch():
+    b = Bench(bad="words", left=3)
+    r = b.running()
+    r.hold()
+    b.until(lambda: r.sending, "the finger")
+    r.stop()
+    b.until(lambda: b.log().count("sending") == 4 and not r.sending, "each word is stopped", 6)
+    time.sleep(1)
+    assert b.log().count("stop") == 4 and not r.sending, b.log()
+    notes = [m["text"] for w, m in b.said if w == "note" and "after Stop" in m["text"]]
+    assert len(notes) == 1, notes
+    r.release(r.press[0])
+    r.put({"type": "page", "press": next(r.presses), "down": True})     # a new touch, in its own page: what it starts is meant
+    r.take_state({"sending": True, "by": "this screen"})
+    time.sleep(0.3)
+    assert b.log().count("stop") == 4, "a new touch may send"
+    r.take_state({"sending": False})
+    r.stop()
+    b.until(lambda: b.log().count("stop") == 5, "Stop with nothing sent")
+    r.take_state({"sending": True, "by": "the radio's own key"})
+    time.sleep(0.3)
+    assert b.log().count("stop") == 5, "a person at the radio is not stopped by an old Stop"
+    r.end()
+
+
+def test_the_page_is_over():
+    b = Bench()
+    r = b.running()
+    r.page_over()
+    r.hold()
+    b.until(lambda: r.sending, "the finger")
+    assert "stop" not in b.log(), "nothing was sent"
+    r.page_over()
+    b.until(lambda: not r.sending, "its page died")
+    assert b.log().count("stop") == 1
+    r.take_state({"sending": True, "by": "the radio's own key"})
+    r.page_over()
+    time.sleep(0.2)
+    assert b.log().count("stop") == 1, "a person at the radio goes on"
+    r.end()
+
+
 def test_deaf_to_stop():
     b = Bench(bad="deaf")
     r = b.running()
@@ -426,6 +495,22 @@ def test_crashes():
     n.until(lambda: r.status == "waiting", "a program that isn't there")
     assert "can't be started" in r.why
     r.end()
+
+
+def test_a_program_in_its_own_folder():
+    """Found by its name alone, before one of the system; what isn't there or can't be run stays as it is."""
+    with tempfile.TemporaryDirectory() as top:
+        def of(*run):
+            with open(top + "/connector.json", "w") as f:
+                json.dump({"name": "Own", "speaks": [1], "run": list(run)}, f)
+            return connectors.Found(top).command()
+        for name, mode in (("own-program", 0o755), ("cat", 0o755), ("notes", 0o644)):
+            with open(f"{top}/{name}", "w") as f:
+                f.write("#!/bin/sh\nexec cat\n")
+            os.chmod(f"{top}/{name}", mode)
+        assert of("own-program", "-x") == [top + "/own-program", "-x"] and of("cat") == [top + "/cat"]
+        for as_is in (["python3", "-I", "connector.py"], ["notes"], ["./own-program"], ["/usr/bin/cat"], ["not-there"]):
+            assert of(*as_is) == as_is, as_is
 
 
 if __name__ == "__main__":

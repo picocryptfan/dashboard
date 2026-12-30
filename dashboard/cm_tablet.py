@@ -113,7 +113,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
 
     def status_page(self):
         take(self.prof_group)
-        self.cm_bat, self.cm_bat_state, self.cm_bat_left, self.cm_bat_w, self.cm_bat_more = L("", "big xl", wrap=False), L("", "sm", wrap=False), L("", "num s", wrap=False), L("", "num s", wrap=False), L("", "num s", wrap=False)
+        self.cm_bat, self.cm_bat_state, self.cm_bat_left, self.cm_bat_w, self.cm_bat_more = L("", "big xl", wrap=False), L("", "sm", wrap=False), L("", "num s", wrap=False), L("", "num s", wrap=False), L("", "num s")
         battery = block("Battery", hbox(self.cm_bat, vbox(L("%", "unit", wrap=False), self.cm_bat_more, spacing=0, valign=Gtk.Align.END, margin_bottom=10), spacing=6),
                         fact("Time left", self.cm_bat_left), fact("Using", self.cm_bat_w),
                         Gtk.Box(vexpand=True), self.saver_row(), self.prof_group, right=self.cm_bat_state, spacing=2)
@@ -162,7 +162,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         self.cm_bat.set_text(str(st.get("bat_pct") or "–"))
         self.cm_bat_state.set_text("none in this device" if not st.get("bat") else {"Charging": "charging", "Full": "full, plugged in", "Not charging": "plugged in, not charging"}.get(st.get("bat_status"), "plugged in" if st["ac"] else "on battery"))
         h = self.bat_hours
-        self.cm_bat_left.set_text("–" if h is None else battery.words(h) + (" until full" if st["ac"] else ""))
+        self.cm_bat_left.set_text("–" if h is None or st["ac"] and h < 1 / 60 else battery.words(h) + (" until full" if st["ac"] else ""))
         w = st.get("watts")
         self.cm_bat_w.set_text(f"{w:.1f} W" if w and not st["ac"] else "From the charger" if st["ac"] else "–")
         self.cm_bat_more.set_text(", ".join(x for x in (f"condition {st['bat_health']}%" if st.get("bat_health") else "", f"{st['bat_v']:.1f} V" if st.get("bat_v") else "") if x))

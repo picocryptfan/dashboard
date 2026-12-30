@@ -26,6 +26,7 @@ each, then closes. It makes up its own GPS position and can't change any saved d
   TD_MEASURE=1                             print how small the window can get, then close
 """
 import answers
+import battery
 import connectors
 import feeds
 import glob
@@ -316,6 +317,8 @@ class Tour:
         for pair in filter(None, os.environ.get("TD_TOUR_STATE", "").split(",")):       # "map_colours=dark,topo_sheets=1"
             key, _, value = pair.partition("=")
             app.state[key] = json.loads(value.replace(";", ",")) if value[:1] in "{[" else {"0": False, "1": True}.get(value, value)
+        # the widest words and figures, whatever this device's battery is like today: a page that only fits at 55 % doesn't fit
+        battery.look = lambda *_: {"ac": True, "bat": "made up", "bat_pct": "100", "watts": 8.9, "held": 60.0, "full": 60.0, "bat_v": 12.2, "bat_status": "Not charging", "bat_health": "100"}
         self.pos = points(os.environ.get("TD_TOUR_POS", "43.6532,-79.3832"))[0]
         self.steps = self.plan()
         self.n = 0

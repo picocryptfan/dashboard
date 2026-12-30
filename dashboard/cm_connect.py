@@ -35,7 +35,7 @@ from connectors import number, words
 from geo import km_apart
 from icons import sym
 from sleepguard import Awake, SleepGuard
-from ui import L, button, clear, dropdown, hbox, keyboard_on_focus, steady, toggle_group, vbox
+from ui import L, button, clear, dropdown, hbox, keyboard_on_focus, let_go_with_window, steady, toggle_group, vbox
 from upright import Columns, Flow, widths
 
 SAME = {"fm": ("FM", "NFM", "FMN", "FM-N"), "wbfm": ("WFM", "WBFM", "FM-W", "FM"), "am": ("AM",), "usb": ("USB",), "lsb": ("LSB",),
@@ -191,6 +191,7 @@ class HoldKey(Gtk.Box):
         g.connect("cancel", lambda *_: self.up())
         self.add_controller(g)
         self.connect("unmap", lambda *_: self.up())
+        let_go_with_window(self, self.up)
         self.show_state()
 
     def down(self):

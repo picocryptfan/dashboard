@@ -78,6 +78,11 @@ class Found:
     def version(self):
         return max(set(self.speaks) & set(SPEAKS), default=0)
 
+    def command(self):
+        """The words that start it. A program that lies in its own folder is meant by its name alone, too: the system would only look among its own."""
+        own = os.path.join(self.folder, self.run[0])
+        return [own if os.sep not in self.run[0] and os.path.isfile(own) and os.access(own, os.X_OK) else self.run[0], *self.run[1:]]
+
     def sign(self):
         """What the person said yes to: another program or another address on the internet, and it is asked again."""
         return hashlib.sha256(json.dumps([self.folder, self.run, self.internet, *([self.listen] if self.listen else [])]).encode()).hexdigest()[:24]
@@ -96,6 +101,9 @@ def find(folders=None):
     return sorted(res.values(), key=lambda c: c.name.lower())
 
 
+HERE = ("this screen", "this device", "dashboard")          # how a connector says that a sending was started here
+
+
 class Radio:
     """One running connector, which is one radio. tell(what, radio, message) is called by its threads: "radio", "state", "ended", "status", "note", "page" and the streams."""
     def __init__(self, found, settings, tell, presses=None, manners=None, only_listen=False):
@@ -110,6 +118,7 @@ class Radio:
         self.notes = collections.deque(maxlen=200)
         self.wishes, self.resting, self.wanted = {}, False, None
         self.press = None                       # (number, whether it sends) of the finger on the key
+        self.touch, self.halt = 0, None         # the last touch its program was told of; (that number, when, whether it was said) at the last Stop
         self.lock, self.wake = threading.RLock(), threading.Event()
         self.proc, self.out, self.filled = None, collections.deque(), threading.Condition()
         self.asked, self.pings, self.ids = {}, {}, itertools.count(1)
@@ -241,10 +250,10 @@ class Radio:
             self.counts = {k: n for k, n in self.counts.items() if k in asked}
             before, self.wanted = self.wanted, w
 
-        def answer(ok, _why):
-            if not ok and self.wanted is w:     # refused: what ran before goes on
-                self.wanted = before
-        self.ask("want", answer, list=w)
+            def answer(ok, _why):
+                if not ok and self.wanted is w:     # refused: what ran before goes on
+                    self.wanted = before
+            self.ask("want", answer, list=w)        # still under the lock: a page and the reader may both be here, and the order must stay the same on the way out
 
     # ------------------------------------------------------------------ the held key and Stop
     def hold(self, then=None):
@@ -288,6 +297,7 @@ class Radio:
                 self.press, self.let_go = (self.press[0], False), now()
             if self.proc is None:
                 return
+            self.halt = self.touch, now(), False
             # One that is still opening its cable can't say yet what the radio does. One whose firmware is being written doesn't send, and mustn't be ended for a slow answer.
             if self.status == "running" and (self.sending or not self.careful()):
                 self.stop_at = now()
@@ -295,6 +305,23 @@ class Radio:
             self.asked[i] = (self.stopped, now())
         self.put({"type": "stop", "id": i}, first=True)
         self.wake.set()
+
+    def page_over(self):
+        """Its own page died, or is loaded anew: what was started from this screen has nobody left who sees it or ends it."""
+        if self.sending and (self.state.get("by") or "").lower() in HERE:
+            self.stop()
+
+    def again(self, by):
+        """On the air once more, started from this screen, and no finger has touched anything since Stop: a text that is handed over word by word, say. Then Stop still counts."""
+        with self.lock:
+            touch, at, told = self.halt or (None, 0, True)
+            if touch != self.touch or by.lower() not in HERE:
+                return
+            late = now() - at > 0.5             # sooner, and it may be what Stop has just ended, told late
+        self.stop()
+        self.halt = touch, at, told or late
+        if late and not told:
+            self.tell("note", self, {"text": "The radio went on the air again by itself after Stop. It was stopped again."})
 
     def stopped(self, ok, why):
         """A radio whose own key is held down can't be ended by its program, and starting that anew changes nothing: the owner is told. What our key began gets no such patience."""
@@ -354,7 +381,7 @@ class Radio:
     def launch(self):
         self.set_status("starting")
         try:
-            p = subprocess.Popen(apart(self.found.run + (self.found.listen if self.only_listen else []), self.found.folder), cwd=self.found.folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            p = subprocess.Popen(apart(self.found.command() + (self.found.listen if self.only_listen else []), self.found.folder), cwd=self.found.folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except (OSError, ValueError) as e:
             self.notes.append(f"Dashboard: {e}")
             self.gone(None, f"{self.found.name} can't be started.")
@@ -470,6 +497,8 @@ class Radio:
     # ------------------------------------------------------------------ the two pipes
     def put(self, m, first=False, last=False):
         """Never waits: a thread of its own writes. first: Stop goes past everything that waits."""
+        if m["type"] in ("send", "page") and (m.get("on") or m.get("down")):
+            self.touch = max(self.touch, m["press"])
         line = json.dumps(m, separators=(",", ":")).encode() + b"\n"
         if len(line) > LONGEST:
             return
@@ -582,6 +611,8 @@ class Radio:
                     self.press = (self.press[0], False)
         self.there()
         self.tell("state", self, s)
+        if s["sending"] and not was:
+            self.again(s["by"])
         if was and not s["sending"]:
             self.tell("ended", self, {"ended": s["ended"], "held": held})
         self.wake.set()

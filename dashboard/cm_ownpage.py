@@ -12,7 +12,7 @@ import connectors
 import look
 import smallwin
 import units
-from ui import L, button, hbox, vbox
+from ui import L, button, hbox, let_go_with_window, vbox
 
 COLOURS = {"day": {"sheet": "#F4F6F6", "field": "#FFFFFF", "ink": "#0E1518", "ink2": "#3C484E", "rule": "#B4BDC1", "fill": "#0E1518", "on-fill": "#FFFFFF", "live": "#00693A",
                    "caution-ink": "#7A4B00", "alarm-ink": "#C1001F"},
@@ -68,9 +68,10 @@ class OwnPage(Gtk.Box):
     def __init__(self, app, radio):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, vexpand=True, hexpand=True)
         self.app, self.radio, self.host = app, radio, re.sub(r"[^a-z0-9-]", "-", radio.found.key.lower()) or "radio"
-        self.view, self.press, self.down, self.beat, self.said = None, 0, False, 0, 0
+        self.view, self.press, self.down, self.beat, self.said, self.which = None, 0, False, 0, 0, None
         self.connect("map", lambda *_: self.shown(True))
         self.connect("unmap", lambda *_: self.shown(False))
+        let_go_with_window(self, lambda: self.finger(False))
 
     # ------------------------------------------------------------------ to and from the connector
     def tell(self, **m):
@@ -83,6 +84,17 @@ class OwnPage(Gtk.Box):
         if not on:
             self.finger(False)
         self.tell(shown=on)
+
+    def touched(self, kind, which, e=None):
+        """What the screen says itself: the first finger, or the left button of the mouse. Another finger beside it changes nothing, and its lift ends nothing."""
+        T = Gdk.EventType
+        if kind == T.TOUCH_BEGIN or kind == T.BUTTON_PRESS and e.get_button() == Gdk.BUTTON_PRIMARY:
+            if not self.down:
+                self.which = which
+                self.finger(True)
+        elif kind == T.GRAB_BROKEN or (kind in (T.TOUCH_END, T.TOUCH_CANCEL) or kind == T.BUTTON_RELEASE and e.get_button() == Gdk.BUTTON_PRIMARY) and which == self.which:
+            self.finger(False)
+        return False                                                # and the page gets it as well
 
     def finger(self, down):
         """Each touch has a number of its own, from the same counter as "Hold to talk"."""
@@ -197,11 +209,10 @@ class OwnPage(Gtk.Box):
         v.connect("create", lambda *_: None)
         v.connect("run-file-chooser", lambda _v, r: self.pick(r))
         v.connect("context-menu", lambda *_: True)
-        v.connect("web-process-terminated", lambda *_: self.gone())
-        g = self.touch = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
-        g.connect("begin", lambda *_: self.finger(True))
-        g.connect("end", lambda *_: self.finger(False))
-        g.connect("cancel", lambda *_: self.finger(False))
+        v.connect("web-process-terminated", lambda *_: (self.radio.page_over(), self.gone()))
+        v.connect("load-changed", lambda _v, e: self.radio.page_over() if e == W.LoadEvent.COMMITTED else None)       # not at STARTED: a file that is saved begins like that too
+        g = self.touch = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE)         # a gesture ends as soon as the web view claims the touch
+        g.connect("event", lambda g, _e: (e := g.get_current_event()) and self.touched(e.get_event_type(), e.get_event_sequence(), e) or False)     # _e is None in this binding
         v.add_controller(g)
         k = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
         k.connect("key-pressed", lambda _k, key, *_: key in (Gdk.KEY_Escape, Gdk.KEY_Back) and self.back())

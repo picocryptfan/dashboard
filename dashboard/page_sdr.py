@@ -25,7 +25,7 @@ from radio import wait_for_port
 from sdr_banks import MODES, guess_mode
 from sdr_jobs import SDR_MODE
 from sdr_ui import SdrTools
-from ui import (L, ago, button, card, channel_button, clear, dropdown, esc, hbox, keyboard_on_focus, page_grid,
+from ui import (L, ago, button, card, channel_button, clear, dropdown, esc, hbox, keyboard_on_focus, let_go_with_window, page_grid,
                 row, scrolled, spawn, steady, toggle_group, vbox)
 
 JOBS = [("off", "Off"), ("aircraft", "Aircraft"), ("ships", "Ships"), ("aprs", "APRS"), ("sensors", "Sensors")]
@@ -479,14 +479,7 @@ class SdrPage(SdrTools):
         self.tx_amp = Gtk.Switch(active=False, valign=Gtk.Align.CENTER)
         self.tx_cw = keyboard_on_focus(Gtk.Entry(placeholder_text="CW text (your call is added)", hexpand=True), self)
         self.tx_cw.set_text("CQ CQ")
-        self.ptt_btn = Gtk.Button(label="HOLD TO TALK (FM)")
-        self.ptt_btn.add_css_class("big")
-        self.ptt_btn.add_css_class("danger-btn")
-        pg = Gtk.GestureClick()
-        pg.connect("pressed", self.on_ptt_down)
-        pg.connect("end", lambda *a: self.on_ptt_up())          # however the touch ends
-        pg.connect("cancel", lambda *a: self.on_ptt_up())
-        self.ptt_btn.add_controller(pg)
+        self.ptt_btn = self.ptt_key()
         self.tx_lbl = L("", "row-sub")
         self.tx_stop_btn = button("STOP TX", self.tx_stop, "big danger-btn", "stop-fill")
         self.tx_stop_btn.set_sensitive(False)
@@ -890,6 +883,17 @@ class SdrPage(SdrTools):
     def on_tx_cw(self):
         text = self.tx_cw.get_text().strip() or "CQ"
         self.tx_async(lambda tx, call: sdrtx.send_cw(tx, call, text), "CW")
+
+    def ptt_key(self):
+        b = Gtk.Button(label="HOLD TO TALK (FM)", css_classes=["big", "danger-btn"])
+        g = Gtk.GestureClick()
+        g.connect("pressed", self.on_ptt_down)
+        g.connect("end", lambda *a: self.on_ptt_up())           # however the touch ends
+        g.connect("cancel", lambda *a: self.on_ptt_up())
+        b.add_controller(g)
+        b.connect("unmap", lambda *_: self.on_ptt_up())         # and when another page or another window comes in between
+        let_go_with_window(b, self.on_ptt_up)
+        return b
 
     def on_ptt_down(self, gesture, *_):
         def talk():

@@ -203,12 +203,14 @@ class SideList(Gtk.ScrolledWindow):
     def __init__(self, box):
         self.box, self.even, self.way = box, isinstance(box, Gtk.Box) and box.get_homogeneous(), box.get_orientation()
         super().__init__(child=Gtk.Viewport(child=box), hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.NEVER)
-        self.watched, self.waits = set(), False
+        self.watched, self.waits, self.placed = set(), False, False
         self.connect("notify::root", lambda *_: self.get_root() and self.turn())
         self.connect("map", lambda *_: phone and self.watch())
+        self.get_hadjustment().connect("changed", lambda _a: self.placed or self.soon())            # on a slow device the row gets its width only after the first look
 
     def watch(self):
         """The chosen key is on the screen, also when something else than a finger chose it."""
+        self.placed = False
         for w in _all(self.box):
             if isinstance(w, Gtk.ToggleButton) or w.get_css_name() == "toggle":
                 if w not in self.watched:
@@ -223,12 +225,15 @@ class SideList(Gtk.ScrolledWindow):
 
     def to_chosen(self):
         self.waits = False
+        self.placed = self.get_width() > 0
         for w in self.watched:
             if phone and w.get_state_flags() & Gtk.StateFlags.CHECKED and w.get_mapped():
                 ok, r = w.compute_bounds(self.get_child())
                 a, wide = self.get_hadjustment(), self.get_width()
                 if ok and (r.origin.x < 0 or r.origin.x + r.size.width > wide):
-                    a.set_value(a.get_value() + r.origin.x - max(0, (wide - r.size.width) / 2))
+                    was, to = a.get_value(), a.get_value() + r.origin.x - max(0, (wide - r.size.width) / 2)
+                    a.set_value(to)
+                    self.placed = a.get_value() != was or abs(to - was) < 1         # it can't move before it knows how wide it is
         return False
 
     def turn(self):

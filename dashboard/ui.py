@@ -253,6 +253,23 @@ def steady(fn):
     return run
 
 
+def let_go_with_window(w, up):
+    """What is held on this widget also ends when another window takes over: the lift of the finger may never arrive then."""
+    watched = []
+
+    def mapped(*_):
+        win = w.get_root()
+        if isinstance(win, Gtk.Window) and not watched:
+            watched.append((win, win.connect("notify::is-active", lambda win, _p: None if win.is_active() else up())))
+
+    def unmapped(*_):
+        for win, n in watched:
+            win.disconnect(n)
+        watched.clear()
+    w.connect("map", mapped)
+    w.connect("unmap", unmapped)
+
+
 def two_taps(btn, armed_text, action):
     """The first tap asks for a second one within 4 seconds, so a stray touch can't do it."""
     child = btn.get_child()
