@@ -79,23 +79,27 @@ class AzimuthMap(Gtk.DrawingArea):
             return
         self.wanted = want
         if not self.busy:
-            self.busy = True
-            threading.Thread(target=self.make, daemon=True).start()
+            self.work()
 
-    def make(self):
+    def work(self):
+        self.busy = True
+        threading.Thread(target=self.make, args=(self.wanted,), daemon=True).start()
+
+    def make(self, want):
+        pic = None
         try:
-            while True:
-                want = self.wanted
-                pic = az.draw(*want, self.app.map.renderer)
-                GLib.idle_add(self.arrived, pic, want)
-                if want == self.wanted:
-                    break
+            pic = az.draw(*want, self.app.map.renderer)
         finally:
-            self.busy = False
+            GLib.idle_add(self.arrived, pic, want)
 
     def arrived(self, pic, what):
-        self.picture, self.shows = pic, what
-        self.queue_draw()
+        """In the main thread, like the wish for another one: neither can miss the other."""
+        self.busy = False
+        if pic:
+            self.picture, self.shows = pic, what
+            self.queue_draw()
+        if self.wanted != what:
+            self.work()
         return False
 
     # ---------------- drawing

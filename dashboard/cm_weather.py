@@ -3,6 +3,7 @@
 page_weather.py and page_vhf.py fetch and fill in; here are the pages, and the drawings in this layout's colours.
 """
 import math
+import re
 import time
 from datetime import datetime
 
@@ -49,6 +50,13 @@ def nights(pos, t0, t1):
     return [(max(a, t0), min(b, t1)) for a, b in out if b > t0 and a < t1]
 
 
+def falls(words):
+    """What the bars stand for, from the words of the hours that have one."""
+    words = [re.sub(r"snow showers?", "snow", (w or "").lower()) for w in words]
+    snow, rain = (any(re.search(p, w) for w in words) for p in (r"snow|flurr|blizzard|ice pellets", r"rain|shower|drizzle|storm"))
+    return "Chance" if snow == rain else "Snow" if snow else "Rain"
+
+
 class Hours(HourlyChart):
     """The hours ahead: temperature, chance of rain or snow, wind and gusts, the nights darker."""
 
@@ -83,7 +91,7 @@ class Hours(HourlyChart):
 
         def Y(v):
             return top + (hi - v) / (hi - lo) * (low - top)
-        step = 5 if hi - lo > 6 else 2
+        step = next((s for s in ((5, 10) if hi - lo > 6 else (2, 5)) if s / (hi - lo) * (low - top) >= 16), 20)         # the lines stand far enough apart for their figures
         v = math.ceil(lo / step) * step
         while v <= hi:
             cr.set_source_rgba(*ink, 0.5 if v == 0 else 0.22)
@@ -103,9 +111,14 @@ class Hours(HourlyChart):
                 cr.rectangle(a, base - 54 * x["pop"] / 100, b - a, 54 * x["pop"] / 100)
                 cr.fill()
         if any(x.get("pop") for x in hours):
-            most = max(hours, key=lambda x: x.get("pop") or 0)
-            write(cr, f"{most['pop']}%", max(left + 16, min(w - 24, X(most["t"]))), base - 54 * most["pop"] / 100 - 6, info, 15)
-            write(cr, "Rain", left - 8, base - 18, info, 14, True, 1)
+            most, cold = max(x.get("pop") or 0 for x in hours), min(hours, key=lambda x: x["temp"])
+            x, y = max(left + 12, min(w - 20, X(cold["t"]))), base - 54 * most / 100 - 6
+            there = [max(left + 16, min(w - 24, X(x["t"]))) for x in hours if x.get("pop") == most]
+            at = there[0]
+            if abs(y - Y(cold["temp"]) - 22) < 18 and abs(at - x) < 40:         # the lowest temperature is written there: another hour with the same chance, or beside it
+                at = next((a for a in there if abs(a - x) >= 40), x + 40 if x + 64 < w else x - 40)
+            write(cr, f"{most}%", at, y, info, 15)
+            write(cr, falls(x.get("cond") for x in hours if x.get("pop")), left - 8, base - 18, info, 14, True, 1)
         cr.set_source_rgba(*ink, 0.45)
         cr.rectangle(left, base, w - left - right, 1)
         cr.fill()
@@ -119,7 +132,7 @@ class Hours(HourlyChart):
         for i, x in enumerate(hours):
             (cr.line_to if i else cr.move_to)(X(x["t"]), Y(x["temp"]))
         cr.stroke()
-        for want in (max(hours, key=lambda x: x["temp"]), min(hours, key=lambda x: x["temp"])):
+        for want in (max(hours, key=lambda x: x["temp"]), *([min(hours, key=lambda x: x["temp"])] if max(temps) > min(temps) else [])):
             x, y = X(want["t"]), Y(want["temp"])
             cr.set_source_rgb(*ink)
             cr.arc(x, y, 4, 0, 2 * math.pi)
@@ -130,8 +143,9 @@ class Hours(HourlyChart):
         for i in range(0, len(hours), 3):
             x = hours[i]
             at = max(left + 14, min(w - right - 14, X(x["t"])))
-            if i != 3 or at - left - 14 > 34:       # on a phone "Now" needs the room of the next one
-                write(cr, "Now" if i == 0 and abs(x["t"] - time.time()) < 5400 else time.strftime("%H", time.localtime(x["t"])), at, 17, ink if i == 0 else ink2, 15)
+            if i == 3 and at - left - 14 <= 34:     # on a phone "Now" and its wind need the room of the next one
+                continue
+            write(cr, "Now" if i == 0 and abs(x["t"] - time.time()) < 5400 else time.strftime("%H", time.localtime(x["t"])), at, 17, ink if i == 0 else ink2, 15)
             if x.get("wind") is None:
                 continue
             if x.get("dir") in WINDS:       # an arrow with the wind
@@ -221,7 +235,7 @@ class Tides(TideChart):
             write(cr, "No tide predictions are saved for this place.", w / 2, h / 2, ink2, 17)
             return
         lo, hi = min(0, *(p[1] for p in near)), max(p[1] for p in near)
-        left, top, foot = 44, 34, h - 34
+        left, top, foot, narrow = 44, 40, h - 34, w < 500
 
         def X(t):
             return left + (t - t0) / (t1 - t0) * (w - left - 8)
@@ -265,7 +279,12 @@ class Tides(TideChart):
         cr.stroke()
         for t, v, kind in near:
             if t0 < t < t1:
-                x, up = max(left + 30, min(w - 38, X(t))), kind == "High"
+                x, up, line = X(t), kind == "High", X(now)
+                if abs(x - line) < 24:          # not under the line that says now
+                    if x <= line < left + 44:   # no room before it on a phone, and that tide is over
+                        continue
+                    x = line + (24 if x > line else -24)
+                x = max(left + 20, min(w - 38, x))
                 write(cr, time.strftime("%H:%M", time.localtime(t)), x, Y(v) - 10 if up else Y(v) + 20, ink, 16)
         t = math.ceil(t0 / 10800) * 10800
         while t < t1:                       # every three hours of local time
@@ -275,14 +294,14 @@ class Tides(TideChart):
                 cr.set_source_rgba(*ink, 0.5 if new else 0.3)
                 cr.rectangle(X(t), foot, 1 if not new else 2, 6)
                 cr.fill()
-                if left + 16 < X(t) < w - 24:
+                if left + 16 < X(t) < w - 24 and (new or not narrow or lt.tm_hour == 12):
                     write(cr, time.strftime("%A" if new else "%H", lt), X(t), h - 10, ink if new else ink2, 15, True, 0.5)
             t += 3600
         x, v = X(now), hazards.tide_at(curve, now)
         cr.set_source_rgb(*ink)
         cr.rectangle(x - 1, 0, 2, foot)
         cr.fill()
-        write(cr, "Now", x + 7, foot - 8, ink, 15, True, 0)
+        write(cr, "Now", x + 7, 12, ink, 15, True, 0)           # above the highest tide's time; at the foot it would cover a low one's
         if v is not None:
             cr.arc(x, Y(v), 6, 0, 2 * math.pi)
             cr.fill()
@@ -400,6 +419,7 @@ class ChartWeather(CoastPage):
         if n and not n.get("cond"):         # the small stations measure, but nobody looks at the sky
             soon = (city.get("hourly") or [{}])[0].get("cond")
             self.w_cond.set_text(soon or "")
+        css(self.w_cond, "head" if len(self.w_cond.get_text()) > 18 else "name")           # "Light Snow and Blowing Snow" beside minus 24
         if n.get("temp") is not None:
             self.w_temp.set_text(f"{n['temp']:.0f}°".replace("-0°", "0°").replace("-", "−"))
         clear(self.cm_facts)
@@ -419,12 +439,14 @@ class ChartWeather(CoastPage):
         clear(self.cm_day_row)
         self.cm_day_row.set_orientation(Gtk.Orientation.VERTICAL if upright.phone else Gtk.Orientation.HORIZONTAL)      # one below the other on a phone
         first = None
+        # seven days side by side: with minus 24 and minus 31 in one of them, all get a smaller sign and a smaller second figure
+        tight = not upright.phone and max((sum(len(str(q["temp"])) for q in day if q.get("temp") is not None) for day in self.cm_days), default=0) > 4
         for i, day in enumerate(self.cm_days):
             p = day[0]
-            temps = hbox(*(L(f"{q['temp']}°".replace("-", "−"), "num l" if q is p else "num m late", wrap=False) for q in day if q.get("temp") is not None), spacing=4)
+            temps = hbox(*(L(f"{q['temp']}°".replace("-", "−"), "num l" if q is p else "num s late" if tight else "num m late", wrap=False) for q in day if q.get("temp") is not None), spacing=3 if tight else 4)
             b = Gtk.ToggleButton(child=hbox(L(p["name"], "num s", wrap=False, ellipsize=3, width_chars=10), Gtk.Image(icon_name=sym(sign(p.get("short") or p.get("text"), p.get("cls") == "low")), pixel_size=28),
                                             temps, L(p.get("short") or "", "sm", wrap=False, ellipsize=3, hexpand=True, xalign=1), spacing=10) if upright.phone else
-                                 vbox(L(p["name"], "num s", wrap=False, ellipsize=3), hbox(Gtk.Image(icon_name=sym(sign(p.get("short") or p.get("text"), p.get("cls") == "low")), pixel_size=28), temps, spacing=8),
+                                 vbox(L(p["name"], "num s", wrap=False, ellipsize=3), hbox(Gtk.Image(icon_name=sym(sign(p.get("short") or p.get("text"), p.get("cls") == "low")), pixel_size=22 if tight else 28), temps, spacing=5 if tight else 8),
                                             L(p.get("short") or "", "sm", wrap=False, ellipsize=3), spacing=3))
             if first:
                 b.set_group(first)

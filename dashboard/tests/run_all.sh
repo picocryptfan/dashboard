@@ -14,18 +14,15 @@ tour() { TD_TOUR="$OUT/$1" TD_TOUR_ONLY="$2" TD_TOUR_NAV="$3" TD_TOUR_TRACK="$4"
 {
 echo "== code scan and logic"
 part scan python3 -m pyflakes *.py tests/*.py &
-part snug timeout 60 tests/offscreen.sh python3 tests/test_snug.py &
-part player timeout 100 tests/offscreen.sh python3 tests/test_player.py &
-part ownpage_files timeout 60 tests/offscreen.sh python3 tests/test_ownpage_files.py &
-part rescue timeout 90 tests/offscreen.sh python3 tests/test_rescue.py &
-part let_go timeout 60 tests/offscreen.sh python3 tests/test_let_go.py &
-part held_in_page timeout 60 tests/offscreen.sh python3 tests/test_held_in_page.py &
-part upright timeout 60 tests/offscreen.sh python3 tests/test_upright.py &
+# two invisible screens at a time, here too: the processor draws them, and with eight at once one of them sometimes hung for a minute
+screen() { part "$1" timeout "$2" tests/offscreen.sh python3 "tests/test_$1.py"; }
+(screen player 100; screen snug 60; screen ownpage_files 60; screen upright 60) &
+(screen rescue 90; screen held_in_page 60; screen let_go 60) &
 part here timeout 80 python3 tests/test_here.py &
-# four at a time: there are four processor threads, and with more the time limits would mean nothing
+# three at a time beside them: there are four processor threads, and with more the time limits would mean nothing
 export OUT; export -f part
-printf '%s\n' hazards tracks sigid sigmarks auto_light backup backup_names mesh_port radios rounds tips lastheard blackbox marine_route rocks overhead sealanes departure newcomer propagation gps motion areas look logic nav_logic anchor \
-    desk connectors soundfeed borders mapstate hamlib_connector posfrom onelog logcases falling heard sleepguard busy connect_page ownpage meshcore sources first_touch names names_once update conn_help phonegps coast_radio voice fuel answers dashcam units glide resume chart measure unworked rewind azimuth doppler feeds sdr bigtiles marine_feed towns crashnote malachite malachite_connector books packs libraries players programs world setup gpsfind | xargs -P 4 -I{} bash -c 'part {} timeout 120 tests/no_net.sh python3 tests/test_{}.py'
+printf '%s\n' forecast hazards tracks sigid sigmarks auto_light backup backup_names mesh_port radios rounds tips lastheard blackbox marine_route rocks overhead sealanes departure newcomer propagation gps motion areas look logic nav_logic anchor \
+    desk connectors soundfeed borders mapstate hamlib_connector posfrom onelog logcases falling heard sleepguard busy connect_page ownpage meshcore sources first_touch names names_once update conn_help phonegps coast_radio voice fuel answers dashcam units glide resume chart measure unworked rewind azimuth doppler feeds sdr bigtiles marine_feed towns crashnote malachite malachite_connector books packs libraries players programs world setup gpsfind | xargs -P 3 -I{} bash -c 'part {} timeout 120 tests/no_net.sh python3 tests/test_{}.py'
 wait
 # these two hold what a finger waits for to tenths of a second: alone, or they would measure the other tests
 for t in; do part "$t" timeout 120 tests/no_net.sh python3 "tests/test_$t.py"; done
@@ -41,13 +38,13 @@ echo "== every page, every map, a trip on the road and one at sea"
  TD_TOUR_STATE=map_colours=dark TD_TOUR_RADIO=rewind,rewound,mark part cradio3 tour cradio3 none
  TD_TOUR_STATE=map_colours=light part cdrive tour cdrive none "street;43.6532,-79.3832;43.6550,-79.3820;3;2") &
 wait
-TD_TOUR_STATE=map_colours=dark TD_TOUR_HAM=1 TD_TOUR_WARNED=1 TD_TOUR_AZIMUTH="world,Tokyo|800,,Lond" part cpages tour cpages weather,amateur &
+TD_TOUR_STATE=map_colours=dark TD_TOUR_HAM=1 TD_TOUR_WARNED=1 TD_TOUR_COLD=1 TD_TOUR_AZIMUTH="world,Tokyo|800,,Lond" part cpages tour cpages weather,amateur &
 (TD_TOUR_STATE=map_colours=light part ctrack tour ctrack none "" 1
  TD_TOUR_STATE=map_colours=light TD_TOUR_PARTS=1 part ctablet tour ctablet library,tablet) &
 wait
 echo "== held upright"
 export SIZE=800x1224
-TD_TOUR_STATE=map_colours=light TD_TOUR_HAM=1 part cupright tour cupright map,weather,amateur &
+TD_TOUR_STATE=map_colours=light TD_TOUR_HAM=1 TD_TOUR_COLD=1 part cupright tour cupright map,weather,amateur &
 TD_TOUR_STATE=map_colours=light part cupright2 tour cupright2 receiver,library,tablet &
 wait; unset SIZE
 # held upright: no picture wider than that screen, and no page drawn much smaller
@@ -57,9 +54,11 @@ small = [m for m in re.findall(r'page (\\w+): .*drawn at ([\\d.]+)', open('$OUT/
 print(len(f), 'pages', w, small); sys.exit(not f or w != {800} or bool(small))"
 # a panel of the map that needs more than its own width cuts off what stands at its right
 part panels_fit sh -c "! grep -h 'TOO WIDE' '$OUT'/c*.txt"
+# on the tablet's own size every page is drawn at its full size
+part pages_fit sh -c "cd '$OUT' && ! grep -h 'drawn at' cpages.txt cradio*.txt ctablet.txt cpanels.txt cboat.txt ctrack.txt cdrive.txt"
 echo "== on a phone, 360 points wide"
 export SIZE=360x780 TD_TOUR_STATE=map_colours=light
-TD_TOUR_HAM=1 part cphone tour cphone map,weather,amateur,library &
+TD_TOUR_HAM=1 TD_TOUR_COLD=1 part cphone tour cphone map,weather,amateur,library &
 part cphone2 tour cphone2 receiver,tablet & wait
 TD_TOUR_CHART=search,layers,place,mark,tools,list,plan,anchor,rec,wind,mob,alarm part cphone3 tour cphone3 none &
 TD_TOUR_CX=connect,Everything,own,settings,hold TD_TOUR_PARTS=1 part cphone4 tour cphone4 none & wait

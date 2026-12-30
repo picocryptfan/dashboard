@@ -249,6 +249,10 @@ class ChartShell:
             b.get_child().set_orientation(Gtk.Orientation.VERTICAL if up else Gtk.Orientation.HORIZONTAL)
             b.get_child().set_spacing(1 if up else 10)
             b.get_child().set_valign(Gtk.Align.CENTER)
+        take(self.alert_badge)      # the number of warnings: beside the word, or on the sign where the word is below it
+        self.alert_badge.set_halign(Gtk.Align.END if up else Gtk.Align.FILL)
+        self.alert_badge.set_valign(Gtk.Align.START if up else Gtk.Align.CENTER)
+        (self.cm_weather_sign.add_overlay if up else self.cm_sections["weather"].get_child().append)(self.alert_badge)
         for w in dict.fromkeys(self.cm_ends.values()):
             take(w)
             (self.cm_tabs_below if up else self.cm_tabs).append(w)
@@ -276,6 +280,10 @@ class ChartShell:
         for name, word, icon, _ in SECTIONS:
             kids = hbox(Gtk.Image(icon_name=sym(icon)), L(word, wrap=False), spacing=10, halign=Gtk.Align.CENTER)
             if name == "weather":
+                sign = kids.get_first_child()
+                kids.remove(sign)
+                self.cm_weather_sign = Gtk.Overlay(child=sign)
+                kids.prepend(self.cm_weather_sign)
                 self.alert_badge = L("", "count", wrap=False, valign=Gtk.Align.CENTER, visible=False)
                 kids.append(self.alert_badge)
             b = Gtk.ToggleButton(child=kids)

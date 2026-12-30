@@ -23,25 +23,27 @@ def start(a):
     s = Snug(page)
     win = Gtk.Window(application=a, child=s, decorated=False, default_width=600, default_height=400)
     win.present()
+    frames = [0]
+    win.add_tick_callback(lambda *_: (frames.__setitem__(0, frames[0] + 1), win.queue_draw(), True)[-1])
     sizes = [((300, 300), 1.0), ((300, 460), 400 / 460), ((700, 300), 600 / 700), ((660, 500), 0.8), ((-1, -1), 1.0)]
 
-    def step(i=0, tries=60):
-        """tries: how often it looks again, 50 ms apart; a busy computer draws later, not wrongly."""
+    def step(i=0, since=0, tries=600):
+        """After ten drawn frames it has to be right. Seconds say nothing: on a busy computer the invisible screen may draw none at all for three of them."""
         if i:
             want = sizes[i - 1][1]
             ok, r = b.compute_bounds(win)
             hit = win.pick(r.get_x() + r.get_width() / 2, r.get_y() + r.get_height() / 2, Gtk.PickFlags.DEFAULT)
             fits = r.get_x() + r.get_width() <= win.get_width() + 1 and r.get_y() + r.get_height() <= win.get_height() + 1
             if abs(s.scale - want) > 0.01 or not (fits and hit and (hit is b or hit.is_ancestor(b))) or (win.get_width(), win.get_height()) != (600, 400):
-                if tries:
-                    GLib.timeout_add(50, step, i, tries - 1)
+                if frames[0] < since + 10 and tries:
+                    GLib.timeout_add(50, step, i, since, tries - 1)
                     return False
                 bad.append((sizes[i - 1], s.scale, fits, hit, win.get_width(), win.get_height()))
         if i == len(sizes):
             a.quit()
             return False
         page.set_size_request(*sizes[i][0])
-        GLib.timeout_add(100, step, i + 1)
+        GLib.timeout_add(100, step, i + 1, frames[0])
         return False
     GLib.timeout_add(600, step)
 

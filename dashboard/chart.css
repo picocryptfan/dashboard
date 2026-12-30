@@ -384,7 +384,7 @@ window.cm { --window-bg-color:var(--sheet); --window-fg-color:var(--ink); --view
 .upright .strip .num { font-size:20px; line-height:23px; } .upright .strip .num.l { font-size:27px; line-height:29px; }
 .upright .strip .sm, .upright .strip .unit { font-size:15px; line-height:18px; } .upright .strip .sm.place { font-size:16px; line-height:20px; }
 .upright .sections button { font-size:15px; } .upright .sections button.mob { min-width:92px; margin-right:6px; font-size:22px; } .upright .sections button.side-key { min-width:56px; }
-.upright .sections image { -gtk-icon-size:22px; }
+.upright .sections image { -gtk-icon-size:22px; } .upright .sections .count { font-size:11px; min-height:0; padding:0 3px; }
 .upright .tabs > button { padding:0 11px; font-size:17px; }
 .upright .days > button { padding:8px 4px 8px 6px; }
 

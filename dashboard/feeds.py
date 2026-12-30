@@ -14,6 +14,7 @@ import queue
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -193,8 +194,10 @@ class TileFetcher:
         self.prefetching = True
         self.prefetch_stop = False
 
+        done = 0
+
         def run():
-            done = 0
+            nonlocal done
             self.prefetch_error = None
             for part in bigtiles.blocks(keys, together(src)):
                 todo = [(src, *k) for k in part if not os.path.exists(self.path(src, *k))]
@@ -218,11 +221,18 @@ class TileFetcher:
                     progress(done, len(keys))
                 if todo:
                     time.sleep(0.15)
+
+        def whole():
+            try:
+                run()
+            except Exception:                   # a disk that is full, a list half read: it must not count as running for ever
+                sys.excepthook(*sys.exc_info())
+                self.prefetch_error = "failed"
             self.prefetching = False
             if progress:
                 progress(done, len(keys), finished=True)
 
-        threading.Thread(target=run, daemon=True).start()
+        threading.Thread(target=whole, daemon=True).start()
         return True
 
     def clear_queue(self):

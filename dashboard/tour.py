@@ -15,6 +15,7 @@ each, then closes. It makes up its own GPS position and can't change any saved d
   TD_TOUR_LIVE=1                           also ask for real aircraft, ships, APRS and parks: volunteers run those servers, so only when it is about them
   TD_TOUR_HAM=1                            made-up stations, reports and contacts for the amateur pages
   TD_TOUR_WARNED=1                         made-up weather warnings and a marine broadcast that was written down
+  TD_TOUR_COLD=1                           a made-up forecast with the longest words and figures: a page that only fits in mild weather doesn't fit
   TD_TOUR_RADIO=1                          made-up signals, messages and sensors on the receiver's pages; or some of its panels: filters,edit
   TD_TOUR_CX=1                             a made-up radio of a connector: every kind of page, connecting, Stop (tests/pretend-radio)
   TD_TOUR_PARTS=1                          the settings part by part, saved maps, an answer, a book (or some of them: hazards,saved)
@@ -387,6 +388,23 @@ class Tour:
         app.vhf_load = lambda: False
         app.vhf_casts = [{"path": f"/nowhere/{i}", "ts": time.time() - 3600 * i, "channel": "21B", "mhz": 161.65, "site": "Example", "reports": [r, dict(r, sure=False, zone="Lake Erie")]} for i in (1, 7)]
 
+    def cold(self):
+        """The coldest week with a storm, whatever the weather is like today."""
+        app, now = self.app, time.time() // 3600 * 3600
+        iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+        words = "Periods of light snow and blowing snow. Wind northwest 70 km/h gusting to 100. Low minus 31. Wind chill minus 41 in the evening and minus 48 overnight. Risk of frostbite."
+        city = {"name": "Toronto", "region": "", "updated": iso(now), "km": 0,
+                "now": {"cond": "Light Snow and Blowing Snow", "temp": -24.0, "chill": -41, "humidex": None, "hum": 100, "dew": -31.0, "wind": 72, "gust": 108, "dir": "NNW",
+                        "kpa": 103.9, "tend": "falling", "vis": 0.8, "station": "Toronto Pearson Int'l Airport", "time": iso(now), "icon": None},
+                "hourly": [{"time": iso(now + h * 3600), "temp": -24 - abs(12 - h) * 7 // 12, "cond": "Periods of light snow and blowing snow", "pop": 100, "wind": 70, "gust": 100, "dir": "NW", "icon": None}
+                           for h in range(24)], "periods": []}
+        for i in range(7):
+            day = "Today" if not i else time.strftime("%A", time.localtime(now + i * 86400))
+            for name, temp, cls in ((day, -24, "high"), (f"{day} night" if i else "Tonight", -31, "low")):
+                city["periods"].append({"name": name, "short": "Periods of light snow and blowing snow", "text": words, "icon": None, "temp": temp, "cls": cls, "pop": 100})
+        real = app.fill_weather
+        app.fill_weather = lambda d, alerts: real({**d, "city": city}, alerts)
+
     def tablet_part(self, a):
         """The parts of the settings, and the pages that need something to show first."""
         app = self.app
@@ -600,7 +618,7 @@ class Tour:
             app.go_page("gps")
             app.g_sw["phone"].set_active(True)
             app.phone.start()
-            assert not app.phone.fw
+            assert not app.phone.door.use
             app.phone.nets = [("192.168.43.20", "192.168.43.0/24")]
             app.cx_from.apart["phone"].look = lambda km, *_: km if km > 0.2 else None
             self.quiet, u, n = True, socket.socket(socket.AF_INET, socket.SOCK_DGRAM), [0]
@@ -801,6 +819,8 @@ class Tour:
             self.ham()
         if env("TD_TOUR_WARNED"):
             self.warned()
+        if env("TD_TOUR_COLD"):
+            self.cold()
         only = env("TD_TOUR_ONLY", "").split(",") if env("TD_TOUR_ONLY") else [p for _, p in pages(self.app)] + BASES
         steps = []
         for section, name in pages(self.app):

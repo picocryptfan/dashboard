@@ -91,19 +91,20 @@ class Reader:
         return m
 
 
-class Phone:
+class Phone(gpsshare.Switch):
     """tell(position) is called in a thread of its own."""
     def __init__(self, tell, port=PORT, open_firewall=not store.READONLY):
-        self.tell, self.port, self.fw = tell, port, open_firewall
+        super().__init__()
+        self.tell, self.port, self.door = tell, port, gpsshare.Door(port, ("udp", "tcp"), NOTE, open_firewall)
         self.on, self.error = False, ""
         self.udp = self.tcp = self.bell = None
         self.threads = []
-        self.nets, self.opened = [], []
+        self.nets = []
         self.who, self.heard_at, self.reader = None, -1e9, Reader()
         self.last, self.last_at = None, -1e9
         self.lock = threading.Lock()
 
-    def start(self):
+    def begin(self):
         if self.on:
             return
         self.error = ""
@@ -134,32 +135,16 @@ class Phone:
         self.udp = self.tcp = self.bell = None
         self.threads = []
 
-    def stop(self):
+    def end(self):
         self.on = False
         self.close()
-        with self.lock:
-            was, self.opened = self.opened, []
-        for n in was:
-            self.allow(n, False)
+        self.door.follow(list)
         self.who, self.last, self.last_at = None, None, -1e9
-
-    def allow(self, net, on):
-        for proto in ("udp", "tcp"):
-            gpsshare.firewall(net, on, self.port, proto, NOTE)
 
     def networks(self):
         """Also after another Wi-Fi was joined: open for that one, closed for the one before."""
         self.nets = gpsshare.networks()
-        if self.fw:
-            now = [n for _a, n in self.nets]
-            with self.lock:
-                if not self.on:
-                    return
-                was, self.opened = self.opened, now
-            for n in set(was) - set(now):
-                self.allow(n, False)
-            for n in set(now) - set(was):
-                self.allow(n, True)
+        self.door.follow(lambda: [n for _a, n in self.nets] if self.on else [])
 
     @staticmethod
     def wait(sock, over, seconds):

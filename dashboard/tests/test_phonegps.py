@@ -2,6 +2,8 @@
 import os
 import socket
 import sys
+import tempfile
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -95,6 +97,7 @@ def test_udp_and_tcp():
 
 
 def test_firewall_only_while_on():
+    phonegps.gpsshare.KEEP = tempfile.mkdtemp()
     did = []
     was, phonegps.gpsshare.firewall = phonegps.gpsshare.firewall, lambda net, on, port, proto, note: did.append((net, on, port, proto))
     nets, phonegps.gpsshare.networks = phonegps.gpsshare.networks, lambda: [("192.168.7.2", "192.168.7.0/24")]
@@ -105,8 +108,62 @@ def test_firewall_only_while_on():
     ph.networks()
     assert [d[:2] for d in did[2:]] == [("192.168.7.0/24", False)] * 2 + [("10.1.1.0/24", True)] * 2
     ph.stop()
-    assert [d[:2] for d in did[6:]] == [("10.1.1.0/24", False)] * 2 and not ph.opened
+    assert [d[:2] for d in did[6:]] == [("10.1.1.0/24", False)] * 2 and not ph.door.opened
     phonegps.gpsshare.firewall, phonegps.gpsshare.networks = was, nets
+
+
+def test_the_door():
+    """Off at the very moment the network changes, off and on again at once, and what a power cut left open."""
+    g = phonegps.gpsshare
+    g.KEEP = tempfile.mkdtemp()
+    there, first = set(), threading.Event()
+
+    def firewall(net, on, port, proto, note):
+        first.set()
+        time.sleep(0.15 if on else 0.02)        # opening is the slower one: closing would overtake it
+        (there.add if on else there.discard)((net, port, proto))
+    real, real_nets, g.firewall, g.networks = g.firewall, g.networks, firewall, lambda: [("192.168.7.2", "192.168.7.0/24")]
+    try:
+        for thing in (g.Share(PORT + 2, open_firewall=True), phonegps.Phone(lambda p: None, PORT + 3, open_firewall=True)):
+            first.clear()
+            t = threading.Thread(target=thing.start)
+            t.start()
+            assert first.wait(3), "it opens"
+            thing.stop()                        # while it is still opening
+            t.join()
+            time.sleep(0.5)
+            assert not there and not thing.door.opened, there
+            thing.start(), thing.stop(), thing.start()
+            time.sleep(1)
+            assert there and {n for n, _p, _t in there} == {"192.168.7.0/24"}, there
+            for on in (False, True, False, True, False, True):        # a thread for each tap, as in Settings
+                threading.Thread(target=thing.start if on else thing.stop).start()
+                time.sleep(0.01)
+            time.sleep(2)
+            assert there and not thing.error and (thing.on if hasattr(thing, "on") else thing.server), "the last tap counts"
+            # the power goes; afterwards it is on another Wi-Fi
+            g.networks = lambda: [("10.1.1.2", "10.1.1.0/24")]
+            new = g.Door(thing.port, thing.door.protos, "x", True)
+            new.follow(lambda: ["10.1.1.0/24"])
+            assert {n for n, _p, _t in there} == {"10.1.1.0/24"}, there
+            new.follow(list)
+            assert not there
+            did = len(os.listdir(g.KEEP))
+            g.Door(1, ("tcp",), "x", True).follow(list)
+            assert len(os.listdir(g.KEEP)) == did, "nothing to do, nothing written"
+            thing.stop()
+            there.clear()
+            g.networks = lambda: [("192.168.7.2", "192.168.7.0/24")]
+        g.LOOK_S, sh = 0.2, g.Share(PORT + 4, open_firewall=True)
+        sh.start()
+        time.sleep(0.6)
+        g.networks = lambda: [("10.1.1.2", "10.1.1.0/24")]
+        time.sleep(1)
+        assert {n for n, _p, _t in there} == {"10.1.1.0/24"} and sh.nets[0][0] == "10.1.1.2", "sharing follows to another Wi-Fi"
+        sh.stop()
+        assert not there
+    finally:
+        g.firewall, g.networks, g.LOOK_S = real, real_nets, 30
 
 
 def test_apart():

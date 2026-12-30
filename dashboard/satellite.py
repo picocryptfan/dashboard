@@ -286,12 +286,14 @@ class Areas:
                     a = next((a for a in reversed(self.list) if self.waiting(a)), None)     # the one asked for first
                     self.now = a
                     if not a:
+                        self.thread = None              # in the same step: an area that is added right now starts a new one
                         break
                 if not self._fill(a):
                     break
         finally:
             with self.lock:
-                self.thread, self.now = None, None
+                if self.thread is threading.current_thread():
+                    self.thread, self.now = None, None
             self.changed()
 
     def _fill(self, a):

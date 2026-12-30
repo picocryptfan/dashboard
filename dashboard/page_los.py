@@ -92,7 +92,7 @@ class LosPage:
         d, g, line, fr = r["d"], r["ground"], r["los"], r["fresnel"]
         lo = min(min(g), min(line)) - 5
         hi = max(max(g), max(L_ + f for L_, f in zip(line, fr))) + 5
-        pad_l, pad_b = 46, 16
+        pad_l, pad_b = 54, 16
         W, H = w - pad_l - 4, h - pad_b - 4
         km = max(d[-1], 1e-6)
 

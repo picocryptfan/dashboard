@@ -23,6 +23,7 @@ import feeds
 from geo import dist_bearing
 
 FOLDER = os.path.expanduser("~/.local/share/gridsquare/trips")
+HERE = os.path.dirname(os.path.abspath(__file__)) + os.sep
 KEEP = 30
 START_M, STILL_M, STILL_S = 150, 60, 900     # starts after moving this far, stops after this long within so many metres
 BEFORE_S = 60                               # a trip begins with what happened just before it
@@ -155,7 +156,7 @@ class Recorder:
                 said = beat
                 f, own, waits = sys._current_frames().get(self.main), [], []
                 for s in traceback.extract_stack(f)[::-1] if f else ():
-                    if "gridsquare" in s.filename:
+                    if os.path.abspath(s.filename).startswith(HERE):
                         own.append(f"{os.path.basename(s.filename)}:{s.lineno} {s.name}")
                 while self.beat == beat and self.file is file and time.monotonic() - beat < 60:
                     if len(waits) < int(time.monotonic() - beat) < 6:       # once a second: what the system makes it wait for

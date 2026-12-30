@@ -685,7 +685,7 @@ class MapPage:
                     self.chart_save_btn.set_label("Save marine charts for this area")
                     if getattr(fetcher, "prefetch_error", None):
                         self.chart_save_lbl.set_text(
-                            "The government chart server isn't responding, so the download stopped "
+                            ("The download broke off by itself " if fetcher.prefetch_error == "failed" else "The government chart server isn't responding, so the download stopped ") +
                             f"({done:,} of {total:,} checked). Charts already saved still work. Try again later.")
                     elif done < total:
                         self.chart_save_lbl.set_text(f"Stopped at {done:,} of {total:,}.")
