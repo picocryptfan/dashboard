@@ -1,3 +1,4 @@
+# NEEDS THE DEVICE'S OWN SERVICES (the clock's): no_net.sh leaves it the network
 """Checks of the radio feeds, weather, tides, battery alarm and logbook (no network, no radio, temporary files).
 Run: python3 tests/test_feeds.py"""
 import shutil
@@ -245,6 +246,37 @@ def test_weather_follows_the_gps():
     finally:
         feeds.Online.ok, wx.time = saved_ok, saved_time
     assert at == [(43.64, -79.38), (44.12, -79.38)], at
+
+
+def test_a_silent_weather_service():
+    """It is asked less and less often, but never less than every 20 minutes."""
+    assert [wx.Weather.wait(n) for n in range(6)] == [120, 240, 480, 960, 1200, 1200]
+    app, tries, naps, now = App(), [], [], [1000.0]
+    w = wx.Weather(app)
+
+    class Stop(Exception):
+        pass
+
+    def fetch(*_a):
+        tries.append(now[0])
+        if len(tries) != 5:                 # the fifth time it answers
+            raise OSError
+
+    def sleep(s):
+        now[0] += s
+        naps.append(s)
+        if len(tries) == 7:
+            raise Stop
+    w.fetch = fetch
+    saved_ok, saved_time, feeds.Online.ok = feeds.Online.ok, wx.time, lambda: True
+    wx.time = type("T", (), {"sleep": staticmethod(sleep), "monotonic": staticmethod(lambda: now[0])})
+    try:
+        w.run()
+    except Stop:
+        pass
+    finally:
+        feeds.Online.ok, wx.time = saved_ok, saved_time
+    assert [round(b - a) for a, b in zip(tries, tries[1:])] == [120, 240, 480, 960, 1200, 120], tries
 
 
 def test_marine_halves_are_told_apart():

@@ -16,6 +16,8 @@ TASKS = {                                   # task: (its name, who can do it, fo
 connected = {}                              # {"cx1": name}: every one on the list, there or not
 senders = set()                             # those of them that can send
 silent = set()                              # those that are there and don't give their sound to this device
+flat = set()                                # those that give the bare sound of their FM detector (soundfeed.py)
+FLAT_JOBS = ("ships", "aprs")               # what can be read out of that
 LENT = ("coast", "marine")                  # what a connected radio does by lending its sound
 ASKS = ("listen", "bands")                  # where "ask me each time" makes sense: a finger is there
 MODES = {"fm": ("FM",), "am": ("AM",), "wbfm": ("WFM", "FM"), "usb": ("USB",), "lsb": ("LSB",)}       # ours -> Hamlib's
@@ -43,6 +45,8 @@ def who(task):
     """Who can do it, for "auto" in this order. A receiver plays what is tapped, and a transceiver takes the amateur bands."""
     if task in LENT:
         return TASKS[task][1] + tuple(connected)
+    if task == "follow":
+        return TASKS[task][1] + tuple(r for r in connected if r in flat)
     if task not in ASKS:
         return TASKS[task][1]
     first = tuple(r for r in connected if r in senders) if task == "bands" else ()
@@ -97,6 +101,8 @@ def cannot(radio, hz=None, job=None, there=(), task=None):
         return f"{The(radio)} doesn't give its sound to this device."
     if radio == "malachite" and job and job not in MALACHITE_JOBS:
         return "The Malachite can't do that: it hears too narrow a range."
+    if task == "follow" and radio in connected and job not in FLAT_JOBS:
+        return f"{The(radio)} can only show ships and APRS here: the rest needs a receiver's raw signal."
     hz = hz or JOB_HZ.get(job)
     why = sdr_jobs.can_receive(radio, hz) if hz and radio in SDR else None
     if not why and hz and isinstance(there, dict) and not hears(there.get(radio), hz):

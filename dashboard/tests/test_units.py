@@ -22,6 +22,7 @@ if __name__ == "__main__":
     for u, four, need, chart in (("ft", 1.219, "4 ft", "6.6 ft (2 m)"), ("m", 4, "1.2 m", "2 m")):       # a boat's draft
         units.use({"units": {"height": u}})
         assert units.read_depth("4") == four and units.read_depth(" 4 FT ") == units.read_depth("4'") == 1.219 and units.read_depth("1,2 m") == 1.2
+        assert units.say_depth(1.2192) == {"ft": "4 feet", "m": "1.2 metres"}[u] and units.say_depth(units.FOOT if u == "ft" else 1) == {"ft": "1 foot", "m": "1 metre"}[u]
         assert units.read_depth("") is None and (units.depth(1.2192), units.chart_depth(2)) == (need, chart) and units.chart_depth(0) == f"0 {u}"
         for d in (0.3, 1.2, 1.9, 2.6):
             assert abs(units.read_depth(units.depth(d)) - d) < 0.06

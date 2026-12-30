@@ -254,6 +254,9 @@ window.cm { --window-bg-color:var(--sheet); --window-fg-color:var(--ink); --view
 .cm .red-block .sm, .cm .red-block .head, .cm .red-block .name { color:#FFFFFF; }
 .cm button.turn-line { background:var(--course-fill); color:var(--on-course); min-height:52px; padding:0 14px; } .cm button.turn-line label, .cm button.turn-line image { color:var(--on-course); }
 .cm button.turn-line image { -gtk-icon-size:30px; }
+.cm button.here-key { background:var(--sheet); color:var(--ink); min-height:46px; padding:2px 14px 2px 12px; margin-right:10px; border:1px solid var(--edge); border-radius:3px; }
+.cm button.here-key:active { background:var(--fill); color:var(--on-fill); }
+.cm .here-row { min-height:39px; padding:0 2px; border-bottom:1px solid var(--rule); font-family:"Barlow Semi Condensed"; font-weight:600; font-size:17px; }
 .cm button.status-line.near { background:var(--caution); color:#0E1518; }
 .cm .cell-in { padding:8px 14px 8px 16px; } .cm .next { border-left:1px solid var(--rule); }
 .cm .row > .cell-in { padding:7px 10px 7px 16px; } .cm .row > .cell-in.next { padding-left:12px; }
@@ -396,6 +399,7 @@ window.cm { --window-bg-color:var(--sheet); --window-fg-color:var(--ink); --view
 .cm .ph-list > button.on, .cm .ph-list > button:active { background:var(--fill); color:var(--on-fill); }
 .cm .ph-list > button.part { border-top:3px solid var(--rule); border-bottom:none; }
 .phone .strip-stop { min-height:60px; }
+.phone .warning:not(.alertcard) { min-height:92px; } .phone .warning:not(.alertcard) .title { font-size:18px; line-height:21px; } .phone .warning:not(.alertcard) > button.ok { min-width:44px; padding:0 14px; }
 .phone .keys { min-width:62px; } .phone .keys > button { font-size:15px; }
 .phone .side { border-left:none; border-bottom:1px solid var(--rule); } .phone .side > button { min-height:48px; padding:0 14px; border-bottom:none; border-right:1px solid var(--rule); }
 .phone .side > button:checked, .phone .side > button:active { box-shadow:inset 0 -5px 0 var(--ink); }

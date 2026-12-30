@@ -128,7 +128,7 @@ def offers(r):
         out.append(("topo", "Drawn on the device", "From the street map and the elevation", None, False))
     if r["coast"]:
         if r["group"] == "United States":
-            out.append(("charts", "NOAA", "Electronic charts, as pictures", None, True))
+            out.append(("charts", "NOAA", "Pictures, and depths for boat routes", None, True))
         elif r["group"] == "Canada":
             out.append(("charts", "Canadian Hydrographic Service", "Asked for slowly, it takes a day or more", None, True))
         elif r["country"] in regions.CHARTS:
@@ -416,6 +416,9 @@ def get(name, kind, say=say):
         whose, url, z1, licence = regions.TOPO[r["country"]]
         return get_tiles(url, title, r["box"], 5, deepest(r["box"], MOST_TILES, z1=z1), "topo", f"{whose}, {licence}", path)
     if r["group"] == "United States":
+        import chart_fetch                      # first what boat routes need: what is here already isn't asked for twice, so it can be stopped and started again
+        chart_fetch.status = lambda t: say(f"{title}: {t}")
+        chart_fetch.fetch_depths(*r["box"], "for boat routes", "US")
         return get_wms(regions.NOAA, title, r["box"], 7, min(13, deepest(r["box"], 200_000)), "chart", "NOAA. Not for navigation", path)
     if r["country"] in regions.CHARTS:
         whose, url, z1, licence = regions.CHARTS[r["country"]]

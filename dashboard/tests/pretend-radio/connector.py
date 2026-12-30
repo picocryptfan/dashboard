@@ -44,6 +44,8 @@ class R:
 
 
 def state(**k):
+    if 146_600_000 <= R.hz < 147_000_000:           # a repeater's output: it would send 600 kHz lower
+        k["sends_on"] = R.hz - 600_000
     tell(type="state", at=time.time(), hz=R.hz, mode=R.mode, width=R.width, sending=R.until is not None, by=R.by if R.until else None, controls=R.controls, **k)
 
 

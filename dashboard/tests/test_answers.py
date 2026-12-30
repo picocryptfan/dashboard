@@ -1,3 +1,4 @@
+# NEEDS THE DEVICE'S OWN SERVICES (the search server and the library): no_net.sh leaves it the network
 """Questions without internet: a right answer word for word, or none. A wrong one is the worst that can happen."""
 import os
 import re

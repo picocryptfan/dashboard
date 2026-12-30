@@ -18,6 +18,8 @@ assert c.power_words({"watts": 4.8, "swr": 1.32}) == "4.8 W, SWR 1.3" and c.powe
 assert c.supply_words({"volts": 12.66, "percent": 64, "charging": True}) == "12.7 V, 64 %, charging" and c.supply_words({"percent": 400}) == ""
 assert c.mode_for("fm", ["LSB", "FMN"]) == "FMN" and c.mode_for("wbfm", ["FM", "WFM"]) == "WFM" and c.mode_for("usb", ["FM"]) is None and c.mode_for(None, ["FM"]) is None
 assert c.heard_words({"from": "VE3ABC", "text": "CQ", "certain": "no"}) == ("VE3ABC", "Not certain. CQ")
+assert c.sends_elsewhere({"hz": 146_940_000, "sends_on": 146_340_000}) == "Sends on 146.3400 MHz" and not c.sends_elsewhere({"hz": 146_940_000, "sends_on": None})
+assert not c.sends_elsewhere({"hz": 146_520_000, "sends_on": 146_520_000}) and not c.sends_elsewhere({})
 assert c.heard_words({"text": "Hello"}) == ("Unknown", "Hello") and c.heard_words({}) is None and c.heard_words({"from": 5}) is None
 
 

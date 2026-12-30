@@ -58,11 +58,17 @@ def chart_depth(m):
     return f"{depth(m)} ({m:.3g} m)" if HEIGHT == "ft" and m else depth(m)
 
 
+def say_depth(m):
+    """For the voice: "4 feet", "1.2 metres"."""
+    n = depth_number(m)
+    return f"{n} {('foot' if n == '1' else 'feet') if HEIGHT == 'ft' else 'metre' if n == '1' else 'metres'}"
+
+
 def depth_number(m):
     return f"{m / FOOT if HEIGHT == 'ft' else m:.1f}".removesuffix(".0")
 
 
-def read_depth(text):
+def read_depth(text, most=40):
     """Metres of what was typed: "4", "4 ft", "1,2 m"; a bare number is in the unit that is set. None for nothing, ValueError for anything else."""
     t = text.strip().lower().replace(",", ".")
     if not t:
@@ -73,7 +79,7 @@ def read_depth(text):
             t, foot = t.removesuffix(end).strip(), yes
             break
     v = float(t) * (FOOT if foot else 1)
-    if not 0 <= v < 40:
+    if not 0 <= v < most:
         raise ValueError("not a depth of a boat")
     return round(v, 3)
 

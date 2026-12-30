@@ -26,6 +26,8 @@ import chart_fetch  # noqa: E402
 import feeds  # noqa: E402
 import govpace  # noqa: E402
 import marine  # noqa: E402
+import rocks  # noqa: E402
+import store  # noqa: E402
 from geo import tile_x, tile_y  # noqa: E402
 try:
     import topo_fetch
@@ -35,6 +37,7 @@ from run_tests import run_all  # noqa: E402
 
 HALF = 20037508.342789244
 asked = []                      # (width, height) of every picture asked for
+dots = []                       # and how many dots an inch
 trouble = [lambda w, h: None]   # may return a wrong answer to send instead
 
 
@@ -54,6 +57,7 @@ class Server(BaseHTTPRequestHandler):
         q = {k.upper(): v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
         w, h = int(q["WIDTH"]), int(q["HEIGHT"])
         asked.append((w, h))
+        dots.append(q.get("DPI"))
         x0, y0, x1, y1 = map(float, q["BBOX"].split(","))
         step = (x1 - x0) / w
         assert abs((y1 - y0) / h - step) < 1e-6 * step
@@ -76,9 +80,12 @@ server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 URL = f"http://127.0.0.1:{server.server_port}/wms"
 govpace.FILE, govpace.GAP = tempfile.mkdtemp() + "/pace.json", 0.0
+rocks.URL = rocks.NOAA = URL    # marine.py looks there whether the server can be reached
+feeds.TILE_SOURCES["depths_us"] = dict(feeds.TILE_SOURCES["depths_us"], wms_url=URL)
+rocks.whose = lambda *_a, **_k: ["CA"]          # Lake Ontario is on the border: only one of them, unless a test wants both
 govpace.FASTEST = 0.0
 feeds.CACHE = tempfile.mkdtemp()
-feeds.CHS_WMS = URL
+feeds.CHS_WMS = feeds.NOAA_WMS = URL
 feeds.TILE_SOURCES["test"] = {"wms": "few", "wms_url": URL, "max_age": 86400, "maxz": 17}
 feeds.TILE_SOURCES["chs"] = {"wms": "many", "wms_url": URL, "max_age": 86400, "maxz": 17}
 feeds.Online.ok = classmethod(lambda cls: True)
@@ -86,6 +93,7 @@ feeds.Online.ok = classmethod(lambda cls: True)
 
 def start(answer=lambda w, h: None):
     asked.clear()
+    dots.clear()
     trouble[0] = answer
 
 
@@ -203,22 +211,22 @@ def test_chart_download_waits_when_shut_out():
 
 
 def test_depths_for_a_route():
-    """One picture for all of it, asked for with limits of its own; nothing twice, and nothing at all from a server that is closed."""
-    a, b, old = (43.62, -79.40), (43.60, -79.20), feeds.TILE_SOURCES["chsdepth"]
-    feeds.TILE_SOURCES["chsdepth"] = dict(old, wms_url=URL)
+    """A few small pictures for all of it, asked for with limits of its own; nothing twice, and nothing at all from a server that is closed."""
+    a, b, old = (43.62, -79.40), (43.60, -79.20), feeds.TILE_SOURCES["depths"]
+    feeds.TILE_SOURCES["depths"] = dict(old, wms_url=URL)
     f = feeds.TileFetcher(lambda k: None)
     try:
         start()
         assert "ShallowContour" in urllib.parse.unquote(old["more"]) and "{" not in old["more"]
-        assert marine.get_depths(f, a, b) and len(asked) == 1 and max(asked[0]) <= 4096, asked
+        assert marine.get_depths(f, a, b) and len(asked) == 2 and max(map(max, asked)) <= 2048 and dots == ["12", "12"], (asked, dots)
         s, w, n, e = marine._box(a, b)
         z = 13
-        assert all(f.saved("chsdepth", z, x, y) for x in range(tile_x(w, z), tile_x(e, z) + 1) for y in range(tile_y(n, z), tile_y(s, z) + 1))
-        assert not marine.get_depths(f, a, b) and not marine.get_depths_along(f, [a, b]) and len(asked) == 1
+        assert all(f.saved("depths", z, x, y) for x in range(tile_x(w, z), tile_x(e, z) + 1) for y in range(tile_y(n, z), tile_y(s, z) + 1))
+        assert not marine.get_depths(f, a, b) and not marine.get_depths_along(f, [a, b]) and len(asked) == 2
         far = [(43.62, -79.40), (43.4, -78.2), (43.6, -77.0)]           # too long for one picture: rough for all of it, in detail along the way
-        assert marine.get_depths(f, far[0], far[-1]) and len(asked) == 2
-        assert marine.get_depths_along(f, far) and 4 < len(asked) <= 12 and not marine.get_depths_along(f, far), asked
-        assert all(f.saved("chsdepth", 13, tile_x(o, 13), tile_y(t, 13)) for t, o in far) and not f.saved("chsdepth", 13, tile_x(-78.2, 13), tile_y(43.6, 13))
+        assert marine.get_depths(f, far[0], far[-1]) and len(asked) == 3 and dots[-1] is None        # the whole area with 12 dots an inch: too much work for the server
+        assert marine.get_depths_along(f, far) and 6 < len(asked) <= 15 and max(map(max, asked[3:])) <= 2048 and set(dots[3:]) == {"12"} and not marine.get_depths_along(f, far), asked
+        assert all(f.saved("depths", 13, tile_x(o, 13), tile_y(t, 13)) for t, o in far) and not f.saved("depths", 13, tile_x(-78.2, 13), tile_y(43.6, 13))
         start()
         with open(govpace.FILE, "w") as g:
             json.dump({"gap": 0, "next": 0, "closed": time.time() + 60, "changed": 0}, g)
@@ -227,27 +235,131 @@ def test_depths_for_a_route():
         os.remove(govpace.FILE)
         assert not govpace.closed() and not marine.get_depths(f, (45, -80.9), (45.1, -80.7)) and len(asked) == 1
     finally:
-        feeds.TILE_SOURCES["chsdepth"] = old
+        feeds.TILE_SOURCES["depths"] = old
+
+
+def test_exact_or_only_a_promise():
+    """The lightest blue starts at 0 m: exact where a harbour chart is known to be, and otherwise only the least it can be."""
+    f, at, old = feeds.TileFetcher(lambda k: None), (43.6, -79.3), rocks.FILE
+    r = types.SimpleNamespace(fetcher=f)
+    for z in (12, 13):
+        f._keep(("depths", z, tile_x(at[1], z), tile_y(at[0], z)), bigtiles.png(Image.new("RGBA", (256, 256), (130, 189, 255, 255))), {})
+    rocks.FILE = os.path.join(tempfile.mkdtemp(), "rocks.db")
+    try:
+        for good, exact in ((None, False), (rocks.FAIR, False), (rocks.GOOD, True)):
+            if good is not None:
+                with rocks._open(True) as db, db:
+                    db.execute("INSERT OR REPLACE INTO tiles VALUES (?, ?, ?, ?)", (tile_x(at[1], 11), tile_y(at[0], 11), time.time(), bytes([good]) * rocks.SEEN ** 2))
+            _cls, least, rough = marine._water(r, np.array([at[0]]), np.array([at[1]]))
+            grid = marine._depth_grid(r, at[0] - .001, at[1] - .001, at[0] + .001, at[1] + .001, 9, 9)
+            assert least[0] == 0 and rough[0] != exact and (grid[0] == 4).all() and grid[1].all() == exact, (good, rough, grid)
+        os.remove(f.path("depths", 13, tile_x(at[1], 13), tile_y(at[0], 13)))          # farther out the server draws the coastal chart all the same
+        assert marine._water(r, np.array([at[0]]), np.array([at[1]]))[2][0]
+    finally:
+        rocks.FILE = old
+
+
+def test_american_depths():
+    """Other colours and other limits, and the grey of a printed figure isn't ground that dries. The better chart of the two counts."""
+    f, at, old = feeds.TileFetcher(lambda k: None), (43.45, -79.0), (rocks.FILE, rocks.whose)
+    r, spot = types.SimpleNamespace(fetcher=f), (13, tile_x(-79.0, 13), tile_y(43.45, 13))
+    rocks.FILE, rocks.whose = os.path.join(tempfile.mkdtemp(), "rocks.db"), lambda *_a, **_k: ["CA", "US"]
+
+    def water():
+        cls, least, rough = marine._water(r, np.array([at[0]]), np.array([at[1]]))
+        grid = marine._depth_grid(r, at[0] - .001, at[1] - .001, at[0] + .001, at[1] + .001, 9, 9)
+        assert marine.DEPTHS[grid[0]].min() == least[0] or np.isnan(least[0])
+        return cls[0], round(float(least[0]), 1), bool(rough[0])
+
+    def good(table):
+        with rocks._open(True) as db, db:
+            db.execute(f"INSERT OR REPLACE INTO {table} VALUES (?, ?, ?, ?)", (tile_x(at[1], 11), tile_y(at[0], 11), time.time(), bytes([rocks.GOOD]) * rocks.SEEN ** 2))
+    try:
+        good("tiles_us")
+        for colour, want in (((255, 255, 255), (1, 5.4, False)), ((221, 234, 247), (3, 3.6, False)), ((209, 221, 239), (3, 1.8, False)), ((175, 205, 225), (4, 0, False)),
+                             ((214, 219, 201), (5, -1, False))):
+            im = Image.new("RGBA", (256, 256), (*colour, 255))
+            im.paste((214, 214, 214, 255), (10, 10, 14, 14))
+            f._keep(("depths_us", *spot), bigtiles.png(im), {})
+            assert water() == want, (colour, water())
+            assert (marine._reader(f, "depths_us", marine.US_COLOURS)(*spot)(np.arange(10, 14), np.arange(10, 14)) == 255).all()
+        f._keep(("depths_us", *spot), bigtiles.png(Image.new("RGBA", (256, 256), (221, 234, 247, 255))), {})
+        f._keep(("depths", *spot), bigtiles.png(Image.new("RGBA", (256, 256), (130, 189, 255, 255))), {})          # a rough Canadian chart: "from 0 m on"
+        assert water() == (3, 3.6, False)
+        good("tiles")
+        assert water() == (4, 0, False), "both good: the one of the country that is asked first"
+        rocks.whose = lambda *_a, **_k: []
+        assert np.isnan(marine._water(r, np.array([at[0]]), np.array([at[1]]))[1][0])
+    finally:
+        rocks.FILE, rocks.whose = old
+        for src in ("depths", "depths_us"):
+            os.remove(f.path(src, *spot))
+
+
+def test_american_depths_in_advance():
+    """There is no chart picture that tells where to look: each level asks only where the one before had anything."""
+    s, w, n, e, spans = 40.4, -74.2, 40.9, -73.6, []
+    f, old, got = feeds.TileFetcher(lambda k: None), (chart_fetch.fetch_tiles, chart_fetch.fetch_rocks, chart_fetch.fetch_overhead), []
+    sea = (tile_x(-74.0, 12), tile_y(40.5, 12))
+
+    def fetch(keys, label="", src="chs"):
+        got.append((src, keys))
+        for z, x, y in keys:
+            on = (sea[0] >> 12 - z, sea[1] >> 12 - z) == (x, y) if z <= 12 else True
+            f._keep((src, z, x, y), bigtiles.png(Image.new("RGBA", (256, 256), (209, 221, 239, 255) if on else (0, 0, 0, 0))), {})
+    chart_fetch.fetch_tiles, chart_fetch.fetch_rocks = fetch, lambda keys, label="", who="CA": got.append((who, keys))
+    chart_fetch.fetch_overhead = lambda keys, close, label="", who="CA": spans.append((who, sorted(keys)))
+    try:
+        chart_fetch.fetch_depths(s, w, n, e, "New York", "US")
+    finally:
+        chart_fetch.fetch_tiles, chart_fetch.fetch_rocks, chart_fetch.fetch_overhead = old
+    assert [k for k, _ in got] == ["depths_us"] * 4 + ["US", "depths_us"], [k for k, _ in got]
+    assert spans == [("US", [(11, sea[0] // 2, sea[1] // 2)])], spans
+    assert [len(keys) for _, keys in got][1:] == [4, 4, 4, 1, 4] and got[4][1] == [(11, sea[0] // 2, sea[1] // 2)], [len(k) for _, k in got]
 
 
 def test_depths_in_advance():
     """Every zoom where there is a chart, the closest one only at the shallows."""
-    old, painted = (chart_fetch.status, feeds.TILE_SOURCES["chsdepth"]), (12, tile_x(-80.5, 12), tile_y(44.5, 12))
+    old, painted = (chart_fetch.status, feeds.TILE_SOURCES["depths"]), (12, tile_x(-80.5, 12), tile_y(44.5, 12))
     s, w, n, e = 44.48, -80.55, 44.55, -80.45
     f, got = feeds.TileFetcher(lambda k: None), []
     for z in range(9, 13):
         for k in {(z, tile_x(x, z), tile_y(y, z)) for x in (w, -80.5, e) for y in (s, 44.5, n)}:
             f._keep(("chs", *k), b"x", {})
-    real, chart_fetch.status = chart_fetch.fetch_tiles, lambda t: None
+    real, chart_fetch.status, stones, spans = (chart_fetch.fetch_tiles, chart_fetch.fetch_rocks, chart_fetch.fetch_overhead), lambda t: None, [], []
     chart_fetch.fetch_tiles = lambda keys, label="", src="chs": got.append((src, keys))
+    chart_fetch.fetch_rocks = lambda keys, label="", who="CA": stones.extend(keys)
+    chart_fetch.fetch_overhead = lambda keys, close, label="", who="CA": spans.append((who, sorted(keys)))
     for k, colour in ((painted, (158, 206, 252, 255)), ((12, painted[1] + 1, painted[2]), (221, 241, 238, 255)), ((12, painted[1] - 1, painted[2]), (0, 0, 0, 0))):
-        f._keep(("chsdepth", *k), bigtiles.png(Image.new("RGBA", (256, 256), colour)), {})
+        f._keep(("depths", *k), bigtiles.png(Image.new("RGBA", (256, 256), colour)), {})
     try:
         chart_fetch.fetch_depths(s, w, n, e, "Lake")
     finally:
-        chart_fetch.fetch_tiles, chart_fetch.status = real, old[0]
-    assert [keys[0][0] for _, keys in got] == [9, 10, 11, 12, 13] and {src for src, _ in got} == {"chsdepth"}
+        (chart_fetch.fetch_tiles, chart_fetch.fetch_rocks, chart_fetch.fetch_overhead), chart_fetch.status = real, old[0]
+    assert spans == [("CA", sorted(stones))], spans
+    assert stones and all(z == 11 and f.saved("chs", z, x, y) for z, x, y in stones), stones
+    assert [keys[0][0] for _, keys in got] == [9, 10, 11, 12, 13] and {src for src, _ in got} == {"depths"}
     assert sorted(got[-1][1]) == sorted((13, 2 * painted[1] + i, 2 * painted[2] + j) for i in (0, 1) for j in (0, 1)), got[-1]
+
+
+def test_old_pictures_go():
+    """What beta 10 saved goes, by its name only; what is in use or unknown stays; and a test never deletes."""
+    saved, feeds.CACHE, ro = feeds.CACHE, tempfile.mkdtemp(), store.READONLY
+    try:
+        for name in ("chsdepth", "depths", "chs", "my own"):
+            os.makedirs(f"{feeds.CACHE}/tiles/{name}/13")
+            open(f"{feeds.CACHE}/tiles/{name}/13/1.png", "w").close()
+        store.READONLY = True
+        feeds.forget_gone()
+        assert len(os.listdir(f"{feeds.CACHE}/tiles")) == 4
+        store.READONLY = False
+        feeds.forget_gone()
+        feeds.forget_gone()             # nothing there: no trouble
+        assert sorted(os.listdir(f"{feeds.CACHE}/tiles")) == ["chs", "depths", "my own"]
+        assert os.path.exists(f"{feeds.CACHE}/tiles/my own/13/1.png")
+        assert not set(feeds.GONE) & set(feeds.TILE_SOURCES)
+    finally:
+        feeds.CACHE, store.READONLY = saved, ro
 
 
 def test_topo_tiles():

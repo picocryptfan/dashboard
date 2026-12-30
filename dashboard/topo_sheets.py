@@ -66,7 +66,7 @@ def read_index(kmz):
         if info.file_size > MAX_BYTES:
             raise ValueError("much too big")
         text = z.read(info).decode("utf-8", "replace")
-    areas = [*([regional.get("SHEETS", None)] if mapareas.own() else []), *mapareas.home(), *mapareas.added()]
+    areas = [*([regional.get("SHEETS", None)] if mapareas.own() else []), *mapareas.home(), *mapareas.added("topo")]
     out = {}
     for m in re.finditer(r'<name>(\w{6})</name>(?:(?!</Placemark>).)*?"(' + re.escape(SITE) + r'[\w/]+_geo\.zip)"'
                          r'(?:(?!</Placemark>).)*?<coordinates>([-\d., ]+)</coordinates>', text, re.S):

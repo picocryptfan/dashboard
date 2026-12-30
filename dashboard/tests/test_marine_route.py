@@ -10,6 +10,9 @@ import numpy as np      # noqa: E402
 
 import hazards          # noqa: E402
 import marine           # noqa: E402
+import rocks            # noqa: E402
+
+rocks.FILE = "/nonexistent/rocks.db"         # only those that a test puts there
 
 LAT, LON = 43.4, -79.25                      # the middle of every sea; places below are in metres east and north of it
 KX = 111_320 * math.cos(math.radians(LAT))
@@ -36,7 +39,7 @@ class Sea:
         marine._along = lambda r, src, c, z, lat, lon: self.line(r.chart if src == "chs" else r.depths, lat, lon, fine)
         marine._land_grid = lambda r, s, w, n, e, W, H, thicken=True: r.cells(r.land, s, w, n, e, W, H).astype(bool)
         marine._chart_grid = lambda r, s, w, n, e, W, H: (r.cells(r.chart, s, w, n, e, W, H).astype(np.uint8) if r.chart
-                                                          else np.zeros((H, W), np.uint8))
+                                                          else np.zeros((H, W), np.uint8), np.full((H, W), fine))
         marine._all_bridges = np.array([(*ll(*a), *ll(*b)) for a, b in bridges], np.float32).reshape(-1, 4)
 
     @staticmethod
@@ -149,6 +152,9 @@ def test_what_the_boat_needs():
     assert r["shoal"] is None and not south(r) and "too rough to tell" in r["note"], r["note"]
     r = go(sea(2, 1, fine=False), (-3000, 0), (3000, 0), need=4.5)  # but what it promises holds
     assert r["shoal"] is None and "or more on the chart" in r["note"], r["note"]
+    for fine in (True, False):                                      # the map's own "from 0 m on": shallow on a harbour chart; on a coastal one it may go down to 20 m
+        r = go(sea(0, 0, 4, fine), (-3000, 0), (3000, 0), need=4.5)
+        assert bool(r["shoal"]) == fine and ("too rough to tell" in r["note"]) != fine, (fine, r["note"])
     r = go(sea(0, 0), (-3000, 0), (3000, 0), need=1.9)
     assert r["shoal"] is None and "or more on the chart" in r["note"], r["note"]
     r = go(sea(1, 1, 1), (-3000, 0), (3000, 0), need=12)            # deep on the map means 30 m
@@ -166,6 +172,19 @@ def test_what_the_boat_needs():
     p = along(r)
     assert r["shoal"] is None and not ((abs(p[:, 0] - 40_000) < 90) & (abs(p[:, 1]) < 90)).any() and r["cell_m"] > 100, (r["note"], r["shape"])
     assert r["km"] < 120.5
+
+
+def test_around_uncertain_water():
+    """One colour for 0 to maybe 20 m, from a rough chart: no alarm, but it is gone around when that costs next to nothing, also after the straightening."""
+    def patch(x, y):
+        return (abs(x) < 300) & (y > -1500) & (y < 200)
+    sea = Sea(lambda x, y: x > 1e9, lambda x, y: np.ones_like(x), depths=lambda x, y: np.where(patch(x, y), 4, 1), fine=False)
+    r = go(sea, (-3000, 0), (3000, 0), need=3.0)
+    p = along(r)
+    assert not patch(p[:, 0], p[:, 1]).any() and r["km"] < 6.1 and not r["shoal"], (r["km"], r["shoal"])
+    sea = Sea(lambda x, y: x > 1e9, lambda x, y: np.ones_like(x), depths=lambda x, y: np.where(abs(x) < 300, 4, 1), fine=False)       # no way around
+    r = go(sea, (-3000, 0), (3000, 0), need=3.0)
+    assert not r["shoal"] and "too rough to tell the depth" in r["note"] and r["km"] < 6.05, r["note"]
 
 
 def test_under_a_bridge():

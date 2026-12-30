@@ -2,7 +2,8 @@
 """Maps for wherever we are, without asking for them: map-around.timer runs this every ten minutes.
 
 If there is Wi-Fi (or a cable) that isn't paid by the amount, it takes the last place the GPS gave and the planned
-route, and adds the areas there that no map download covers yet: topo sheets, elevation and nautical charts of Canada.
+route, and adds the areas there that no map download covers yet: topo sheets, elevation and nautical charts of Canada,
+and what boat routes need in Canada and the United States. Over a phone's hotspot only if the user said so, and plugged in.
 Street maps of all Canada are saved already. Plugged in, it also draws the street map there ahead of time.
 Switch: Downloads page.
 """
@@ -35,7 +36,12 @@ def network():
         return int(r[1]) if len(r) == 2 else 0
     if ask("Connectivity") != 4:            # 4: all of the internet
         return "none"
-    return "paid" if ask("Metered") in (1, 3) and on_battery() else "good"     # the user has data enough: only the battery counts
+    return "paid" if ask("Metered") in (1, 3) and (how() != "all" or on_battery()) else "good"
+
+
+def how():
+    """"off", "wifi" or "all": over a phone's hotspot too."""
+    return mapareas.auto(store.read_json(STATE, {}))
 
 
 def on_battery():
@@ -60,7 +66,7 @@ def get_maps():
     net = network()
     if net != "good":
         return status(f"{len(new)} new areas around you need maps; waiting for Wi-Fi" + (
-            " that isn't a phone's hotspot" if net == "paid" else ""))
+            " that isn't a phone's hotspot" if net == "paid" and how() != "all" else ", or for the charger" if net == "paid" else ""))
     if shutil.disk_usage(os.path.expanduser("~")).free < ROOM:
         return status(f"{len(new)} new areas around you need maps, but the disk is nearly full")
     new = new[:mapareas.MOST]
@@ -92,7 +98,7 @@ def draw_streets():
 
 
 if __name__ == "__main__":
-    if store.read_json(STATE, {}).get("auto_maps", True):
+    if how() != "off":
         get_maps()
     else:
         status("Off")

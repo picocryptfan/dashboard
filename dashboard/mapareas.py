@@ -16,6 +16,7 @@ CANADA = (41.6, -141.1, 83.2, -52.0)
 STEP = 1.0, 1.5                             # one area: degrees of latitude and longitude, some 110 x 110 km
 REACH = 60                                  # km around us
 MOST = 30                                   # areas added at a time
+KINDS = ("topo", "elevation", "charts")     # what comes by area: an entry in FILE without a list of these means all of them
 
 
 def chosen():
@@ -28,6 +29,12 @@ def choose(name, kind):
     if name not in d.setdefault(kind, []):
         d[kind].append(name)
         write_json(CHOSEN, d)
+
+
+def auto(state):
+    """How maps come by themselves for where we are: "off", "wifi", or "all": over a phone's hotspot too. state: what the dashboard keeps."""
+    v = state.get("auto_maps", "off")           # not chosen: off. The key on the map (cm_here.py) says what is missing, and a person picks
+    return v if v in ("wifi", "all", "off") else "off" if not v else "all" if chosen().get("regional") else "wifi"
 
 
 def own(name="BOXES"):
@@ -47,9 +54,10 @@ def covered(box, boxes):
     return sum(in_any(s + (n - s) * (i + 0.5) / 12, w + (e - w) * (j + 0.5) / 12, boxes) for i in range(12) for j in range(12)) >= 122
 
 
-def added():
-    """The areas (S, W, N, E) added so far, the newest first."""
-    return [tuple(a[:4]) for a in reversed(read_json(FILE, {}).get("areas", []))]
+def added(kind=None):
+    """The areas (S, W, N, E) added so far, the newest first: those that get this kind of map, or those that get all of them."""
+    want = {kind} if kind else set(KINDS)
+    return [tuple(a[:4]) for a in reversed(read_json(FILE, {}).get("areas", [])) if len(a) < 6 or want <= set(a[5])]
 
 
 def note_route(shape):
@@ -104,7 +112,22 @@ def missing(points):
     return out
 
 
-def add(boxes):
+def squares(box):
+    """The areas a part of the map lies in, those in its middle first."""
+    s, w, n, e = box
+    out = [(i * STEP[0], j * STEP[1], (i + 1) * STEP[0], (j + 1) * STEP[1]) for i in range(math.floor(s / STEP[0]), math.ceil(n / STEP[0])) for j in range(math.floor(w / STEP[1]), math.ceil(e / STEP[1]))]
+    return sorted(out, key=lambda b: abs(b[0] + b[2] - s - n) * 1.5 + abs(b[1] + b[3] - w - e))
+
+
+def add(boxes, kinds=KINDS):
+    """These areas shall have these kinds of map too. What an area had already stays."""
     d = read_json(FILE, {})
-    d["areas"] = d.get("areas", []) + [[*b, int(time.time())] for b in reversed(boxes)]
+    old = {tuple(a[:4]): a for a in d.get("areas", [])}
+    new = []
+    for b in reversed(boxes):
+        a = old.pop(tuple(b), None)
+        had = () if a is None else KINDS if len(a) < 6 else a[5]
+        all_ = [k for k in KINDS if k in had or k in kinds]
+        new.append([*b, int(time.time())] + ([] if len(all_) == len(KINDS) else [all_]))
+    d["areas"] = list(old.values()) + new
     write_json(FILE, d)

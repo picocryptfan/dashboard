@@ -1,6 +1,7 @@
 """Map widget for the Dashboard: draws every live layer over the rendered base map."""
 import math
 import os
+import threading
 import time
 
 from gi.repository import Gdk, GLib, Gsk, Gtk
@@ -125,6 +126,7 @@ class MapArea(Gtk.DrawingArea):
         self.credit = ""                    # whose pictures the satellite map shows
         self.renderer = Renderer()
         self.renderer.fetcher = feeds.TileFetcher(lambda k: GLib.idle_add(self._tile_arrived))
+        threading.Thread(target=feeds.forget_gone, daemon=True).start()
         self.maker = MapMaker(self._render_done, self._tile_arrived, debug_log)
         self.picture = None                 # the map: a Picture; its `what` is the options it was drawn with
         self.under = self.under_opts = None         # a coarser one of a larger area, seen where that has gaps
@@ -857,6 +859,15 @@ class MapArea(Gtk.DrawingArea):
                 cr.arc(x, y, 7, 0, 2 * math.pi); cr.stroke()
                 if v.zoom >= 9:
                     self.text(cr, x + 9, y - 6, str(i), (0.1, 0.2, 0.6), 11, declutter=False)
+        for rock, _m, _km in r.get("rocks", ())[:60] if v.zoom >= 10 else ():         # those it passes too close
+            x, y = v.to_px(*rock["pts"][0])
+            if self.onscreen(v, x, y):
+                for width, ink in ((5, (0.1, 0.1, 0.1, 0.8)), (2.5, (1, 0.65, 0.1, 1))):
+                    cr.set_line_width(width)
+                    cr.set_source_rgba(*ink)
+                    cr.new_sub_path()
+                    cr.arc(x, y, 9, 0, 2 * math.pi)
+                    cr.stroke()
         x, y = v.to_px(*pts[-1])
         cr.set_source_rgb(0.1, 0.35, 0.95)
         cr.arc(x, y, 10, 0, 2 * math.pi)

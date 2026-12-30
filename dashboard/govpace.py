@@ -11,6 +11,7 @@ import json
 import os
 import socket
 import time
+import urllib.parse
 
 FILE = os.path.expanduser("~/.cache/gridsquare/gov-pace.json")
 GAP, FASTEST, SLOWEST = 8.0, 4.0, 60.0      # seconds between requests
@@ -63,6 +64,29 @@ def closed():
             return time.time() < float(json.load(f)["closed"]) < time.time() + 2 * CLOSED
     except (OSError, ValueError, KeyError, TypeError):
         return False
+
+
+_reached, _silent = {}, {}
+
+
+def there(url, seconds=5, ours=True):
+    """A quick look whether this server can be reached, for somebody who is waiting; looks again after 2 minutes. If not, everyone waits as after shut_out().
+    ours: one of those behind the gate; any other is left alone for 5 minutes."""
+    u = urllib.parse.urlsplit(url)
+    if closed() if ours else time.monotonic() - _silent.get(u.hostname, -1e9) < 300:
+        return False
+    if time.monotonic() - _reached.get(u.hostname, -1e9) < 120:
+        return True
+    try:
+        socket.create_connection((u.hostname, u.port or (443 if u.scheme == "https" else 80)), timeout=seconds).close()
+    except OSError:
+        if ours:
+            shut_out()
+        else:
+            _silent[u.hostname] = time.monotonic()
+        return False
+    _reached[u.hostname] = time.monotonic()
+    return True
 
 
 def online():

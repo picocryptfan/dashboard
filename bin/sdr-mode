@@ -63,13 +63,13 @@ case "$JOB" in
   aircraft)
     stop_all; mkdir -p "$RUN/readsb"
     if [ "$DEV" = hackrf ]; then DT="--device-type hackrf"; else DT="--device-type rtlsdr --gain auto"; fi
-    run_job "exec $HOME/.local/bin/readsb-sdr $DT --freq 1090000000 --write-json $RUN/readsb --write-json-every 1 --quiet --net --net-sbs-port 30003 --net-bo-port 30005"
+    run_job "exec $HOME/.local/bin/readsb-sdr $DT --freq 1090000000 --write-json $RUN/readsb --write-json-every 1 --quiet --net --net-bind-address=127.0.0.1 --net-sbs-port 30003 --net-bo-port 30005"
     echo "aircraft $DEV" > "$STATE" ;;
   ships)
     stop_all
     if [ "$DEV" = malachite ]; then      # both ship channels fit into its raw signal
-      run_job "$MAL iq 162000000 2>/dev/null | $AISC -s 192000 -r CS16 . -q -u 127.0.0.1 10110 -u 127.0.0.1 10111"
-    else run_job "exec $AISC $(aisc_dev) -q -u 127.0.0.1 10110 -u 127.0.0.1 10111"; fi
+      run_job "$MAL iq 162000000 2>/dev/null | $AISC -s 192000 -r CS16 . -q -X off -u 127.0.0.1 10110 -u 127.0.0.1 10111"
+    else run_job "exec $AISC $(aisc_dev) -q -X off -u 127.0.0.1 10110 -u 127.0.0.1 10111"; fi
     echo "ships $DEV" > "$STATE" ;;
   aprs)
     stop_all

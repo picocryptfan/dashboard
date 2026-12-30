@@ -568,6 +568,7 @@ class Radio:
     def take_state(self, m):
         with self.lock:
             s = {"at": number(m.get("at")), "hz": number(m.get("hz"), 0), "mode": words(m.get("mode"), 12), "width": number(m.get("width"), 0), "sending": m.get("sending") is True,
+                 "sends_on": number(m.get("sends_on"), 0) or None,          # there only while it would send on another frequency than the one shown
                  "by": words(m.get("by"), 60), "ended": words(m.get("ended"), 20), "moved_by": words(m.get("moved_by"), 20), "used_at": number(m.get("used_at")),
                  "controls": m["controls"] if isinstance(m.get("controls"), dict) else {}}
             was, self.sending, self.state = self.sending, s["sending"], s

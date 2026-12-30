@@ -180,18 +180,23 @@ class Weather(threading.Thread):
         threading.Thread(target=work, daemon=True).start()
 
     def run(self):
-        due, at = 0, None               # when to update next (monotonic), and where the last one was for
+        due, at, failed = 0, None, 0    # when to update next (monotonic), where the last one was for, and how often in a row it went wrong
         while True:
             *pos, cc, name = self.app.wx_home()
             if (time.monotonic() >= due or km_apart(*pos, *at) > 20) and feeds.Online.ok():
                 at = pos
                 try:
                     self.fetch(*pos, cc, name)
-                    due = time.monotonic() + 1200
+                    due, failed = time.monotonic() + 1200, 0
                 except Exception as e:
                     self.status = f"update failed ({type(e).__name__})"
-                    due = time.monotonic() + 120
+                    due, failed = time.monotonic() + self.wait(failed), failed + 1
             time.sleep(30)
+
+    @staticmethod
+    def wait(failed):
+        """Seconds until the next try: 2 minutes, then longer and longer. A server that has shut us out doesn't open while somebody keeps knocking."""
+        return min(120 * 2 ** failed, 1200)
 
     @staticmethod
     def gather(lat, lon, cc="", name=""):

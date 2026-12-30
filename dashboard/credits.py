@@ -13,6 +13,7 @@ _CREDITS = (
         ("Weather fax stations", "Worldwide Marine Radiofacsimile Broadcast Schedules, National Weather Service", "public domain"),
         ("Diesel and propane", "OpenStreetMap contributors; Alternative Fuels Data Center, US Department of Energy, with Natural Resources Canada", "ODbL; public domain"),
         ("Topographic sheets", "Natural Resources Canada, Toporama", OGL),
+        ("Borders of provinces, states and countries", "Natural Earth", "Public domain"),
         ("Crown land", "Ontario, Quebec, Nova Scotia, New Brunswick, Manitoba, Saskatchewan, Alberta, British Columbia, the territories", "Contains information licensed under their Open Government Licences; Quebec: CC BY 4.0"),
         ("Quad and snowmobile trails", "Gouvernement du Québec with FQCQ and FCMQ; Ontario, Manitoba, Alberta, British Columbia, Yukon; OpenStreetMap contributors", "CC BY 4.0, Open Government Licences, ODbL"),
         ("Elevation", "Terrain Tiles on AWS, in Canada from Natural Resources Canada's elevation model", ""),
@@ -20,6 +21,7 @@ _CREDITS = (
     )),
     ("On the water", (
         ("Nautical charts, shipping lanes, tides", "Canadian Hydrographic Service, Fisheries and Oceans Canada", "Not a replacement for official charts and publications"),
+        ("Depths, rocks, wrecks and bridge heights of the United States for boat routes", "NOAA, Office of Coast Survey", "Public domain. Not for navigation"),
         ("Notices to shipping", "Canadian Coast Guard", ""),
         ("Depths away from the charts", "NOAA, ETOPO 2022", "Public domain"),
         ("Harbours, marinas, fishing areas", "Fisheries and Oceans Canada, and the provinces; OpenStreetMap contributors", OGL + "; ODbL"),

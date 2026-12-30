@@ -3,6 +3,7 @@
 Nothing is ever installed without a tap. The version before is kept, so that there is a way back. The person's own data and settings
 lie elsewhere and stay as they are. A copy without the file VERSION is looked after by hand and is left alone.
 """
+import fcntl
 import json
 import os
 import re
@@ -19,6 +20,7 @@ import store
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.expanduser("~/.cache/gridsquare/update")
 BEFORE = rescue.BEFORE
+DOWNLOADED = "voices", "models"         # hundreds of MB that no version brings or changes: they stay where they are, whichever version is there
 MOST = 300 << 20                # bytes: more than this is not the dashboard
 PARTS = re.compile(r"v?(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.?(\d+))?")
 
@@ -86,11 +88,22 @@ def fetch(release, get=_get):
     return top
 
 
+def _twin(a, b):
+    """A copy that takes no room until one of the two changes, where the disk can do that (Btrfs, XFS); or else an ordinary one."""
+    try:
+        with open(a, "rb") as f, open(b, "wb") as g:
+            fcntl.ioctl(g, 0x40049409, f.fileno())          # FICLONE
+    except OSError:
+        return shutil.copy2(a, b)
+    shutil.copystat(a, b)
+    return b
+
+
 def put_in(top, here=HERE, before=BEFORE):
     """Keeps this version, then lets the new one install itself. Returns what the installer said. When it fails, this version is there again."""
     if mine(here) != mine(f"{top}/dashboard") or not earlier(before):       # the same again doesn't push out the one before it
         shutil.rmtree(before + ".part", ignore_errors=True)
-        shutil.copytree(here, before + ".part", ignore=shutil.ignore_patterns("__pycache__"), symlinks=True)
+        shutil.copytree(here, before + ".part", ignore=lambda folder, _names: {"__pycache__", *(DOWNLOADED if folder == here else ())}, symlinks=True, copy_function=_twin)
         shutil.rmtree(before, ignore_errors=True)
         os.rename(before + ".part", before)
     keys = "--with-tabkeys" if os.path.exists(os.path.expanduser("~/.local/share/tabkeys/tabkeys.py")) else "--without-tabkeys"

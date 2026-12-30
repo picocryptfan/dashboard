@@ -445,7 +445,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
             if not r["active"] and r["bar"].get_fraction() == 1:
                 r["btn"].set_label("Check")
             (r["bar"].remove_css_class if r["active"] else r["bar"].add_css_class)("still")
-        self.dl_auto.set_text("By themselves on Wi-Fi. " + self.dl_auto.get_text().split("in Canada. ")[-1])
+        self.dl_auto.set_text({"off": "", "wifi": "By themselves on Wi-Fi. ", "all": "By themselves, over a phone's hotspot on the charger. "}[mapareas.auto(self.state)] + self.dl_auto.get_text().split("in Canada. ")[-1])
 
     def dl_show(self, res):
         super().dl_show(res)
@@ -587,14 +587,14 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         for i, (word, sw) in enumerate(switches):
             avoid.attach(setting(word if word.startswith("Shortest") else f"Avoid {word.lower()}", None, sw), i % 2, i // 2, 1, 1)
         regrid(avoid, 2, 1)
-        auto = Gtk.Switch(active=self.state.get("auto_maps", True))
-        auto.connect("notify::active", lambda s, _p: self.cm_auto.set_active(s.get_active()))
-        self.cm_auto.connect("notify::active", lambda s, _p: auto.set_active(s.get_active()))
+        auto = toggle_group([("off", "Off"), ("wifi", "On Wi-Fi"), ("all", "Phone data too")], mapareas.auto(self.state), lambda k: k and self.set_auto_maps(k))
+        self.cm_auto.connect("notify::active", lambda s, _p: auto.get_active_name() != mapareas.auto(self.state) and auto.set_active_name(mapareas.auto(self.state)))
+        self.auto_shown = lambda: self.cm_auto.get_active() != (mapareas.auto(self.state) != "off") and self.cm_auto.set_active(mapareas.auto(self.state) != "off")
         heard = toggle_group(lastheard.KEEP, self.state.get("last_heard", "always"), lambda k: k and self.set_state("last_heard", k))
         names = toggle_group([("auto", "By itself"), ("normal", "Normal"), ("large", "Large")], self.state.get("names_size", "auto"),
                              lambda k: k and (self.set_state("names_size", k), self.map.request_render()))
         return [L("Maps and routes", "title"), setting("Names on the map", "Streets, towns and businesses. By itself: large while directions are given", names), setting("Vehicle", "A truck is kept away from low bridges and weight limits, where they are mapped", vehicle), size, avoid,
-                setting("Maps for where I am", "On Wi-Fi, topographic maps, elevation and charts come by themselves for where the GPS or a route takes you", auto),
+                setting("Maps for where I am", "Off: the key on the map says what is missing, and you choose. On: they come for where the GPS or a route takes you; with a phone's data only on the charger", auto),
                 setting("Ships, aircraft and stations no longer heard", "They stay on the map that long: estimated from course and speed, or where they were, with the age", heard)]
 
     def settings_sound(self):
@@ -620,30 +620,36 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
 
     def settings_hazards(self):
         """What page_hazards.py puts in a small window."""
-        for w in (self.hz_status, self.hz_draft, self.hz_keel, *self.hz_keys.values()):
+        for w in (self.hz_status, self.hz_draft, self.hz_keel, self.hz_air, self.hz_kn, *self.hz_keys.values()):
             take(w)
         self.fill_draft()
         css(self.hz_status, "sm")
         import reports
-        rows = self.hz_rows = Gtk.Grid(column_spacing=24, row_spacing=6, column_homogeneous=True, visible=any(e.get_text() for e in self.hz_keys.values()))
+        rows = self.hz_rows = Gtk.Grid(column_spacing=24, row_spacing=6, column_homogeneous=True, visible=False)
         rows.attach(L("Each key is free: make an account on the 511 website of the province, then Developers.", "sm", margin_top=8), 0, 0, across(3, 1), 1)
         for i, (p, e) in enumerate(self.hz_keys.items()):
             e.set_width_chars(8)
             rows.attach(hbox(L(reports.PROVINCES[p][0], "lb", hexpand=True, wrap=True), e, spacing=10), *across((i // 3, 1 + i % 3), (0, 1 + i)), 1, 1)
-        rows.bind_property("visible", self.hz_status, "visible", GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.INVERT_BOOLEAN)       # room for them
-        more = button("Enter a key", lambda: rows.set_visible(not rows.get_visible()), "key")
+        have = sum(bool(e.get_text()) for e in self.hz_keys.values())
+        more = button(f"{have} key{'s' * (have > 1)} entered" if have else "Enter a key", lambda: rows.set_visible(not rows.get_visible()), "key")
         more.set_size_request(220, -1)
-        for e in (self.hz_draft, self.hz_keel):
-            e.set_size_request(120, -1)
+        figures = Gtk.Grid(column_spacing=12, row_spacing=6, column_homogeneous=True)
+        for i, (word, e) in enumerate((("Draft", self.hz_draft), ("Under the keel", self.hz_keel), ("Height", self.hz_air), ("Speed", self.hz_kn))):
+            e.set_size_request(104, -1)
+            figures.attach(vbox(L(word, "sm", wrap=False), e, spacing=2), i, 0, 1, 1)
+        regrid(figures, 4, 2)
+        ahead = Gtk.Switch(active=self.settings.get("rocks_ahead", True))
+        ahead.connect("notify::active", lambda s, _p: self.keep_setting("rocks_ahead", s.get_active()))
         save = button("Save", self.on_hazard_settings, "key main")
         save.set_halign(Gtk.Align.END)
         save.set_size_request(200, -1)
         self.show_report_sources()
         missing = vbox(L("What is missing", "head", wrap=False), L("Outside Canada there are no closed roads, forest fires, notices for ships, trails or Crown land here. A map without marks doesn't mean a clear way.", "sm"), spacing=0, margin_top=10)
-        rows.bind_property("visible", missing, "visible", GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.INVERT_BOOLEAN)
-        return [L("Boat and hazards", "title"), vbox(self.hz_status, margin_top=6, margin_bottom=10),
-                setting(f"Draft of the boat, in {'feet' if units.HEIGHT == 'ft' else 'metres'}", "How deep it reaches into the water, loaded", self.hz_draft),
-                setting(f"Water wanted under the keel, in {'feet' if units.HEIGHT == 'ft' else 'metres'}", "Your safety margin. Routes and warnings count with the draft and this together, at lowest tide", self.hz_keel),
+        boat = [setting(f"Your boat, in {'feet' if units.HEIGHT == 'ft' else 'metres'} and knots", "Under the keel: your safety margin on top of the draft, at lowest tide. Height: from the water to the top, for bridges", figures),
+                setting("Warn of rocks, wrecks and low bridges ahead", "Those on the chart that this boat can't clear, about two minutes before", ahead)]
+        for w in (self.hz_status, missing, *boat):          # the keys need all the room
+            rows.bind_property("visible", w, "visible", GObject.BindingFlags.SYNC_CREATE | GObject.BindingFlags.INVERT_BOOLEAN)
+        return [L("Boat and hazards", "title"), vbox(self.hz_status, margin_top=6, margin_bottom=10), *boat,
                 setting("Roads of other provinces", "Quebec and British Columbia come by themselves, the others only with a key. Without it, a closed road there is not on the map", more), rows,
                 missing, vbox(save, margin_top=14)]
 

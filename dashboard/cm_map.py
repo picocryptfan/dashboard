@@ -19,6 +19,7 @@ import search
 import units
 import upright
 import voicenav
+from cm_here import HereMaps
 from cm_sail import Arrivals, Sail, Times, short
 from cm_trail import Heights, Speeds, Walk, paint_hours_ahead, paint_legend
 from geo import compass_point, dist_bearing, fmt_dm, fmt_latlon, to_grid
@@ -79,6 +80,15 @@ def key(word, do, icon=None, classes="key"):
     return b
 
 
+def first_things_first(facts):
+    """The lines of a place's card, when a way there is on it: how far, then what is wrong with it, then the rest. Below them there may be no room."""
+    way = next((x for x in facts if re.match(r"(Water|Planned|Trail)? ?[Rr]oute <b>|Direct <b>", x)), None)
+    if not way:
+        return facts
+    bad = [x for x in facts if x.startswith("<span foreground=") or x.startswith("With the tide at ")]
+    return [way, *bad, *(x for x in facts if x is not way and x not in bad and not (way.startswith("Water") and x.startswith("Elevation ")))]
+
+
 class Tick(Gtk.ToggleButton):
     """One layer: the whole row is the switch."""
 
@@ -122,7 +132,7 @@ def inset(*parts, spacing=8, **kw):
     return vbox(*parts, spacing=spacing, margin_start=16, margin_end=16, margin_top=10, margin_bottom=12, **kw)
 
 
-class ChartMap:
+class ChartMap(HereMaps):
     # ------------------------------------------------------------------ putting it together
     def build_map_page(self):
         super().build_map_page()
@@ -143,7 +153,7 @@ class ChartMap:
         self.cm_none = button("No maps on this device yet. Get maps", lambda: self.go_page("downloads"), "key main", "map")
         for k, v in (("halign", Gtk.Align.CENTER), ("valign", Gtk.Align.END), ("margin_bottom", 84), ("visible", False)):
             self.cm_none.set_property(k, v)
-        for w in (self.cm_ruler, self.cm_line, self.cm_road, self.cm_side, self.cm_none):
+        for w in (self.cm_ruler, self.cm_line, self.cm_road, self.make_here_key(), self.cm_side, self.cm_none):
             self.cm_over.add_overlay(w)
         self.make_panels()
         page = hbox(self.cm_over, self.make_keys(), spacing=0)
@@ -386,6 +396,7 @@ class ChartMap:
         P["guide"] = self.make_guide()
         P["trail"] = self.make_trail()
         P["rec"] = self.make_rec()
+        P["here"] = self.make_here()
         P["compass"] = Panel("Compass", inset(), close=lambda: self.cm_want("compass", False))
 
     def wire_panels(self):
@@ -1220,6 +1231,7 @@ class ChartMap:
                 self.show_mob()
             self.cm_sim.set_visible(bool(self.sim))
             self.cm_none.set_visible(self.no_maps())
+            self.he_tick()
             self.sim_btn.set_visible(bool(self.sim))
             kids(self.cm_rec_row.get_child())[1].set_text("Stop recording" if self.nav.recording else "Record a track")
         except Exception:
@@ -1253,6 +1265,7 @@ class ChartMap:
                 continue
             plain = re.sub(r"<[^>]*>", "", line)
             facts += re.split(r"\s+·\s+", line) if len(plain) > 36 and line.count("<span") == 0 else [line]
+        facts = first_things_first(facts)
         rows = []                                       # short facts share a line
         for x in facts:
             plain = len(re.sub(r"<[^>]*>", "", x))

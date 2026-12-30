@@ -24,6 +24,9 @@ import govpace  # noqa: E402
 import mapareas  # noqa: E402
 import marine  # noqa: E402
 import regions  # noqa: E402
+import overhead  # noqa: E402
+import rocks  # noqa: E402
+import sealanes  # noqa: E402
 import store  # noqa: E402
 from geo import tile_x, tile_y  # noqa: E402
 
@@ -31,7 +34,7 @@ ZMIN, ZMAX = 6, 13
 LAND = (206, 197, 138, 255)         # the colour of land on these charts
 FOLLOW_FROM = 10                    # the zoom follow_charts() starts looking at
 BLOCK = 16                          # tiles in one picture: 16 x 16
-PROBE = ("chs", 9, tile_x(-123.1, 9), tile_y(49.3, 9))       # Vancouver: the server certainly has it
+PROBE = {"CA": ("chs", 9, tile_x(-123.1, 9), tile_y(49.3, 9)), "US": ("depths_us", 9, tile_x(-74.0, 9), tile_y(40.6, 9))}       # Vancouver and New York: the servers certainly have them
 STATUS = os.path.expanduser("~/.cache/gridsquare/chart-fetch.status")
 
 
@@ -47,10 +50,14 @@ def main():
         print(sum(len(plan_area(*b, ZMIN, zm, hz)) for _, b, zm, hz in mapareas.own("CHARTS") if zm))
         return
     if len(a) < 4:
-        new = mapareas.added()
+        new = mapareas.added("charts")
         for i, b in enumerate(new, 1):
-            follow_charts(*b, 15, f"New area {i} of {len(new)}")
-            fetch_depths(*b, f"New area {i} of {len(new)}")
+            who = rocks.whose(*b, beyond=0.2)
+            if "CA" in who:
+                follow_charts(*b, 15, f"New area {i} of {len(new)}")
+                fetch_depths(*b, f"New area {i} of {len(new)}")
+            if "US" in who:                 # the chart itself comes with a state (packs.py); this is small, and boat routes need it
+                fetch_depths(*b, f"New area {i} of {len(new)}", "US")
         ours = mapareas.own("CHARTS")
         for name in mapareas.chosen().get("charts", []):
             if name in regions.CANADA:
@@ -141,19 +148,35 @@ def follow_charts(s, w, n, e, zmax, label, z=FOLLOW_FROM):
         z += 1
 
 
-def fetch_depths(s, w, n, e, label):
-    """The depths for boat routes (marine.py), wherever there is a chart; closest in only where it is shallow somewhere."""
-    path = feeds.TileFetcher(lambda k: None).path
+def fetch_depths(s, w, n, e, label, who="CA"):
+    """The depths, rocks and wrecks for boat routes (marine.py, rocks.py), wherever there is a chart; closest in only where it is shallow somewhere.
+    With them a route needs no internet. who: "CA", or "US" for the American charts."""
+    path, src, on_chart = feeds.TileFetcher(lambda k: None).path, {"CA": "depths", "US": "depths_us"}[who], {}
     for z in range(9, 13):
         level = [(z, x, y) for y in range(tile_y(n, z), tile_y(s, z) + 1) for x in range(tile_x(w, z), tile_x(e, z) + 1)]
-        level = [k for k in level if os.path.exists(path("chs", *k))]
-        fetch_tiles(level, f"{label}, depths", "chsdepth")
-    fetch_tiles([(z + 1, 2 * x + i, 2 * y + j) for z, x, y in level if shallow(path("chsdepth", z, x, y)) for i in (0, 1) for j in (0, 1)],
-                f"{label}, depths", "chsdepth")
+        # the Canadian chart pictures are here already; of the American ones the level before tells where there are any
+        level = [k for k in level if os.path.exists(path("chs", *k))] if who == "CA" else [k for k in level if z == 9 or (z - 1, k[1] // 2, k[2] // 2) in on_chart[z - 1]]
+        fetch_tiles(level, f"{label}, depths", src)
+        on_chart[z] = set(level) if who == "CA" else {k for k in level if drawn(path(src, *k))}
+    fetch_rocks(sorted(on_chart[rocks.Z]), f"{label}, rocks and wrecks", who)
+    fetch_overhead(sorted(on_chart[rocks.Z]), on_chart[12], f"{label}, bridges", who)
+    if who == "US":
+        sealanes.get(s, w, n, e, 60)
+    fetch_tiles([(z + 1, 2 * x + i, 2 * y + j) for z, x, y in sorted(on_chart[12]) if shallow(path(src, z, x, y)) for i in (0, 1) for j in (0, 1)],
+                f"{label}, depths", src)
+
+
+def drawn(path):
+    """Is there anything on this picture at all?"""
+    try:
+        with Image.open(path) as im:
+            return im.convert("RGBA").getextrema()[3][1] > 127
+    except (OSError, ValueError, SyntaxError):
+        return False
 
 
 def shallow(path):
-    """Has this picture of depths any colour of less than 10 m?"""
+    """Has this picture of depths any colour of less than 10 m (5.4 on the American ones)?"""
     try:
         with Image.open(path) as im:
             colours = im.convert("RGBA").getcolors(65536)
@@ -162,18 +185,51 @@ def shallow(path):
         return False
 
 
-LESS = {c for c, k in marine.DEPTH_COLOURS if k in (2, 3, 4)}
+LESS = {c for c, k in marine.DEPTH_COLOURS + marine.US_COLOURS if marine.DEPTHS[k] < 10 and marine.DEPTHS[k] >= 0 and k != 6}
 
 
 def fetch_tiles(keys, label="", src="chs"):
     if not keys:
         return
-    zmin, zmax = min(k[0] for k in keys), max(k[0] for k in keys)
     fetcher = feeds.TileFetcher(lambda k: None)
     missing = [k for k in keys if not os.path.exists(fetcher.path(src, *k))]
-    total, got, skipped = len(keys), len(keys) - len(missing), 0
-    status(f"{label}: {total:,} chart tiles z{zmin}-{zmax}; {got:,} already saved")
-    todo = deque(bigtiles.blocks(missing, BLOCK))
+    status(f"{label}: {len(keys):,} chart tiles z{min(k[0] for k in keys)}-{max(k[0] for k in keys)}; {len(keys) - len(missing):,} already saved")
+    across = marine.CLOSE if src != "chs" and keys[0][0] == marine.FINE_Z else BLOCK
+    fetch_blocks(bigtiles.blocks(missing, across), lambda part: fetcher.fetch([(src, *k) for k in part], notify=False), fetcher, label, len(keys), len(keys) - len(missing), marine.WHOSE[src])
+
+
+def fetch_rocks(keys, label, who="CA"):
+    """The single rocks and wrecks for boat routes (rocks.py)."""
+    def one(part):
+        try:
+            rocks.fetch([k[1:] for k in part], 90, urgent=False, who=who)
+            return True
+        except OSError:
+            return False
+    if keys:
+        have = rocks.saved([k[1:] for k in keys], who=who)
+        fetch_blocks(bigtiles.blocks([k for k in keys if k[1:] not in have], rocks.MOST), one, feeds.TileFetcher(lambda k: None), label, len(keys), len(have), who)
+
+
+def fetch_overhead(keys, close, label, who="CA"):
+    """The heights of bridges and power lines (overhead.py). keys: chart tiles; close: those of zoom 12, for the Canadian bridges, which are asked for one by one."""
+    def one(part):
+        try:
+            overhead.fetch([k[1:] for k in part], who, 90, urgent=False)
+            return True
+        except OSError:
+            return False
+    want, z, across = [k[1:] for k in keys], overhead.Z, overhead.MOST
+    if who == "CA":
+        want, z, across = sorted({k for _z, x, y in close for k in overhead.spots(marine.bridges_in(*overhead._bounds(x, y, x, y, 12)))}), overhead.SPOT_Z, 2
+    if want:
+        have = overhead.saved(want, who)
+        fetch_blocks(bigtiles.blocks([(z, *k) for k in want if k not in have], across), one, feeds.TileFetcher(lambda k: None), label, len(want), len(have), who)
+
+
+def fetch_blocks(parts, one, fetcher, label, total, got, who="CA"):
+    """one(part) fetches one of these groups of tiles and says whether it came. Goes on until all have been tried."""
+    todo, skipped = deque(parts), 0
     fails, told = 0, 0
     while todo:
         if not feeds.Online.ok():
@@ -181,22 +237,29 @@ def fetch_tiles(keys, label="", src="chs"):
             time.sleep(60)
             continue
         part = todo[0]
-        if fetcher.fetch([(src, *k) for k in part], notify=False):
+        if one(part):
             todo.popleft()
             got += len(part)
             fails = 0
             if time.time() - told > 20:
                 status(f"{label}: downloading charts {got:,}/{total:,} (z{part[0][0]})")
                 told = time.time()
+            if who != "CA":                             # the Canadian servers' pace is kept by govpace.turn()
+                time.sleep(0.8)
             continue
         fails += 1
-        if not bigtiles.answers(feeds.CHS_WMS):         # shut out, or the server is down: turn() waits for it
+        there = bigtiles.answers(feeds.CHS_WMS if who == "CA" else feeds.NOAA_WMS)
+        if not there and who != "CA":
+            status(f"{label}: chart server not responding; trying again in 10 min. {got:,}/{total:,} saved")
+            time.sleep(600)
+            fails = 0
+        elif not there:                                 # shut out, or the server is down: turn() waits for it
             again = time.strftime("%H:%M", time.localtime(govpace.shut_out()))
             status(f"{label}: chart server not responding; trying again at {again}. {got:,}/{total:,} saved")
             fails = 0
         elif fails < 3:
             time.sleep(5 * fails)
-        elif fetcher.fetch([PROBE], notify=False):      # it works, so there is something with this picture
+        elif fetcher.fetch([PROBE[who]], notify=False):      # it works, so there is something with this picture
             todo.popleft()
             half = len(part) // 2
             if half:

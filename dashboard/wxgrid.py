@@ -119,6 +119,7 @@ class Forecast(threading.Thread):
         self.areas = []                 # replaced, never changed in place: the map reads it while we work
         self.status = ""
         self.look_at = None             # (lat, lon, size) of the map while the weather is shown, else None
+        self.route = None               # (lat, lon): the middle of a boat's route, for the wind and waves on the way
         self.wake = threading.Event()
         self.asked = []                 # (monotonic time, places) of the last minute
         self.retry = {}                 # area key -> not before (monotonic)
@@ -173,7 +174,7 @@ class Forecast(threading.Thread):
         home, look, model = self.app.home(), self.look_at, self.model
         out = []
         # close by comes on top of the near one, which reaches further
-        for lat, lon, size in [x for x in ((*home, 0), look and look[2] == 2 and (*look[:2], 0), look, (*home, 1)) if x]:
+        for lat, lon, size in [x for x in ((*home, 0), self.route and (*self.route, 0), look and look[2] == 2 and (*look[:2], 0), look, (*home, 1)) if x]:
             if any(a.suits(lat, lon, size, model) for a in self.areas):
                 continue
             step = (1, 4, 0.5)[size]

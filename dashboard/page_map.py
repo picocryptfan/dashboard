@@ -535,7 +535,7 @@ class MapPage:
             self.toast("Add at least one point")
             return
         water = self.state.get("base") == "marine"
-        r = marine.planned(pts, self.declination(), water, self.map.renderer, self.water_need())
+        r = marine.planned(pts, self.declination(), water, self.map.renderer, self.water_need(), self.settings.get("air_m"))
         self.plan_btn.set_active(False)
         self.selected = pts[-1]
         self.sel_kind, self.sel_obj = "point", "Planned route"
@@ -1121,10 +1121,15 @@ class MapPage:
             if kn >= 0.5:
                 ln += f" · ETA at {kn:.1f} kn <b>{self.fmt_ttg(nm / kn)}</b>"
             else:
-                ln += f" · at 5 kn {self.fmt_ttg(nm / 5)}"
+                ln += f" · at {self.boat_kn():g} kn {self.fmt_ttg(nm / self.boat_kn())}"
             lines.append(ln)
             if r.get("shoal") and r.get("need"):
                 lines.append(self.shoal_words(r["shoal"], r["need"]))
+            if r.get("rocks"):
+                lines.append(self.rock_words(r["rocks"]))
+            lines += self.over_words(r)
+            lines += self.lane_words(r)
+            lines += self.sea_words(r)
             if r.get("land_legs"):
                 lines.append(warn("<b>Crosses land on leg " + ", ".join(map(str, r["land_legs"])) + "</b>"))
             if r.get("shallow_legs"):
@@ -1369,6 +1374,8 @@ class MapPage:
         if not self.testing and len(r.get("shape", ())) > 1:        # its maps can come while there's Wi-Fi
             mapareas.note_route(r["shape"])
             subprocess.Popen(["systemctl", "--user", "start", "--no-block", "map-around.service"])
+        self.forecast.route = tuple(r["shape"][len(r["shape"]) // 2][:2]) if r.get("marine") else None
+        self.forecast.wake.set()
         if not r.get("marine"):
             self.load_profile(r, r["shape"])
         self.open_list("route")

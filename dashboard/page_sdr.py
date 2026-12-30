@@ -17,6 +17,7 @@ import radios
 import portapack
 import sdr_jobs
 import sigmarks
+import soundfeed
 import sdrtx
 import upright
 from icons import FONT
@@ -635,6 +636,10 @@ class SdrPage(SdrTools):
             self.sdr_no_dev(self.sdr_job_lbl)
             self.refresh_sdr_page()             # the key goes back to what is running
             return
+        self.flat_end()
+        if dev in radios.connected:
+            self.flat_begin(job, dev)
+            return
         self.sdr_job_lbl.set_text("Switching…")
 
         def done(r):
@@ -643,6 +648,27 @@ class SdrPage(SdrTools):
             elif job in ("aircraft", "ships", "aprs"):
                 self.set_layer(job, True)
         self.run_sdr([job, dev], done)
+
+    flat_feed = flat_job = None
+
+    def flat_begin(self, job, dev):
+        """Ships or APRS out of a connected radio's own sound. The receivers here stay free."""
+        r, gone = self.cx_radio(dev), soundfeed.missing(job)
+        if not r or gone:
+            self.toast(f"{gone} isn't installed. Run Dashboard's install.sh again, it offers it." if gone else f"{radios.The(dev)} isn't connected.")
+            self.refresh_sdr_page()
+            return
+        self.cx_tune(dev, soundfeed.FLAT[job][0], "fm")
+        self.flat_feed, self.flat_job = soundfeed.SoundFeed(lambda rate: soundfeed.flat_command(job, rate), r, flat=True), job
+        r.want("flat", [{"stream": "sound", "flat": True}])
+        self.set_layer(job, True)
+        self.refresh_sdr_page()
+
+    def flat_end(self):
+        if self.flat_feed:
+            f, self.flat_feed = self.flat_feed, None
+            f.radio.want("flat", [])
+            f.end()
 
     def on_listen(self, f, m, dev=None):
         """Listen through rx_fm + the live noise filters (sdr_ui.sdr_listen). f=None: use the typed frequency."""
@@ -1028,7 +1054,14 @@ class SdrPage(SdrTools):
                               f"Transceiver: {'connected, ' + format(self.rig.freq / 1e6, '.3f') + ' MHz' if self.rig.freq else 'not connected'}")
         self.show_radio_choices(self.radios_there(devs))
         self.mal_row.set_visible("malachite" in devs)
-        if not self.sdr_changing:
+        if self.flat_feed and self.flat_feed.over():
+            self.flat_end()
+        if self.flat_feed and st[0] in ("off", "idle") and not self.sdr_changing:
+            self._sdr_job_updating = True
+            self.sdr_job.set_active_name(self.flat_job)
+            self._sdr_job_updating = False
+            self.sdr_job_lbl.set_text(f"{'Ships' if self.flat_job == 'ships' else 'APRS'} from {self.flat_feed.radio.about.get('name') or 'the connected radio'}, {soundfeed.FLAT[self.flat_job][1]}.")
+        elif not self.sdr_changing:
             job = st[0]
             self._sdr_job_updating = True
             self.sdr_job.set_active_name("rounds" if self.rounds_on() else job if job in dict(JOBS) else "off")

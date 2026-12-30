@@ -159,7 +159,7 @@ class DownloadsPage:
             self.dl_jobs.append(vbox(hbox(L(title, "row-title", hexpand=True), state, btn, spacing=10), bar, msg,
                                      spacing=4))
         self.dl_auto = L("", "row-sub")
-        on = Gtk.Switch(active=self.state.get("auto_maps", True), valign=Gtk.Align.CENTER)
+        on = Gtk.Switch(active=mapareas.auto(self.state) != "off", valign=Gtk.Align.CENTER)
         on.connect("notify::active", self.on_auto_maps)
         self.dl_jobs.append(hbox(vbox(L("Maps for where I am", "row-title"), self.dl_auto, spacing=2, hexpand=True), on,
                                  spacing=10))
@@ -203,7 +203,17 @@ class DownloadsPage:
         return f"{len(areas)} saved, {gb(sum(a['bytes'] for a in areas))}" + (f". Now {busy['name']}: {self.sat_words(busy)}" if busy else "")
 
     def on_auto_maps(self, switch, _):
-        self.state["auto_maps"] = switch.get_active()
+        if switch.get_active() != (mapareas.auto(self.state) != "off"):
+            self.set_auto_maps(mapareas.auto({}) if switch.get_active() else "off")
+
+    auto_shown = staticmethod(lambda: None)         # keeps the switch here like the choice in the settings
+
+    def set_auto_maps(self, how):
+        """"off", "wifi" or "all" (mapareas.auto)."""
+        if how == self.state.get("auto_maps"):
+            return
+        self.state["auto_maps"] = how
+        self.auto_shown()
         if not self.testing:
             self.write_state()                      # now, so that the service reads it
             subprocess.Popen(["systemctl", "--user", "start", "--no-block", "map-around.service"])
@@ -217,7 +227,7 @@ class DownloadsPage:
         states = subprocess.run(["systemctl", "--user", "is-active", *(j[1] for j in JOBS)],
                                 capture_output=True, text=True).stdout.split()
         states += [""] * (len(JOBS) - len(states))       # no such service manager: nothing runs
-        self.dl_auto.set_text("On Wi-Fi, topo maps, elevation and charts come by themselves for wherever the GPS or a "
+        self.dl_auto.set_text("Topo maps, elevation and charts come by themselves for wherever the GPS or a "
                               "route takes you in Canada. " + (store.read_line(f"{CACHE}/map-around.status") or ""))
         self.dl_sat.set_text(self.dl_satellite())
         for (title, unit, status), state in zip(JOBS, states):

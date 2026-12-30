@@ -170,12 +170,18 @@ class RadioSound:
             self.parts = queue.Queue(12)
 
 
+def sends_elsewhere(state):
+    """What the key says while the radio would send on another frequency than the one shown: split, or a repeater's shift."""
+    hz = state.get("sends_on")
+    return f"Sends on {hz / 1e6:.4f} MHz" if hz and hz != state.get("hz") else ""
+
+
 class HoldKey(Gtk.Box):
     """Sends while a finger is on it. It says so four times a second out of the drawing loop: a screen that stands still ends the sending by itself."""
 
     def __init__(self, app, radio):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["hold-key"], valign=Gtk.Align.CENTER, width_request=250, vexpand=False)
-        self.app, self.radio, self.press, self.beat, self.said = app, radio, None, 0, 0
+        self.app, self.radio, self.press, self.beat, self.said, self.told = app, radio, None, 0, 0, ""
         self.word, self.why = L("Hold to talk", "word", wrap=False, xalign=0.5, vexpand=True, valign=Gtk.Align.END), L("", "sm", wrap=False, xalign=0.5, vexpand=True, valign=Gtk.Align.START)
         self.append(self.word)
         self.append(self.why)
@@ -185,7 +191,6 @@ class HoldKey(Gtk.Box):
         g.connect("cancel", lambda *_: self.up())
         self.add_controller(g)
         self.connect("unmap", lambda *_: self.up())
-        self.say("")
         self.show_state()
 
     def down(self):
@@ -228,6 +233,8 @@ class HoldKey(Gtk.Box):
             self.say("Sending stopped. Let go and press again.")
 
     def say(self, text):
+        self.told = text
+        text = text or sends_elsewhere(self.radio.state)
         self.why.set_text(text)
         self.why.set_visible(bool(text))
         self.word.set_valign(Gtk.Align.END if text else Gtk.Align.CENTER)
@@ -235,6 +242,7 @@ class HoldKey(Gtk.Box):
     def show_state(self):
         mine = self.radio.sending and self.press is not None
         self.word.set_text("Sending" if mine else "Hold to talk")
+        self.say(self.told)
         (self.add_css_class if mine else self.remove_css_class)("on")
 
 
@@ -614,17 +622,20 @@ class Connected:
         """After a radio came to the list or left it, or said its name: "Radios and antennas" and "Who does what" are made anew."""
         for k, r in self.conn.radios.items():
             e, name = self.conn.entry(k), r.about.get("name")
-            if name and (e.get("name"), e.get("sends")) != (name, "send" in r.can):
-                e.update(name=name, sends="send" in r.can)              # kept, so its place in the lists stays while it is away
+            is_flat = "flat" in r.can and "sound" in r.can
+            if name and (e.get("name"), e.get("sends"), e.get("flat", False)) != (name, "send" in r.can, is_flat):
+                e.update(name=name, sends="send" in r.can, flat=is_flat)              # kept, so its place in the lists stays while it is away
                 self.save_settings()
-        now = {f"cx{e['key']}": (e.get("name") or e["folder"], e.get("sends", False)) for e in self.conn.kept()}
+        now = {f"cx{e['key']}": (e.get("name") or e["folder"], e.get("sends", False), e.get("flat", False)) for e in self.conn.kept()}
         if now == getattr(self, "cx_listed", None):
             return
         self.cx_listed = now
         radios.connected.clear()
-        radios.connected.update({r: n for r, (n, _s) in now.items()})
+        radios.connected.update({r: n for r, (n, _s, _f) in now.items()})
         radios.senders.clear()
-        radios.senders.update(r for r, (_n, s) in now.items() if s)
+        radios.senders.update(r for r, (_n, s, _f) in now.items() if s)
+        radios.flat.clear()
+        radios.flat.update(r for r, (_n, _s, f) in now.items() if f)
         clear(self.ra_have_box)
         self.ra_have_box.append(self.ra_have())
         new = self.radio_choices()
@@ -684,6 +695,8 @@ class Connected:
             if page and page.falls:
                 page.falls.add(m)
         elif what == "sound":
+            if self.flat_feed and self.flat_feed.radio is radio:
+                self.flat_feed.put(m)
             if self.co_feed and self.co_feed.radio is radio:
                 self.co_feed.put(m)
             if self.vhf_feed and self.vhf_feed.radio is radio:

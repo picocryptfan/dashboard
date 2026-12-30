@@ -1,12 +1,10 @@
 """Weather > Coast radio: NAVTEX texts and weather fax charts, received on longwave and shortwave without internet. sea_decode.py reads them from the sound, of a
 receiver plugged in here or of a connected radio; this page starts it, says what goes on, and shows what came. Receive only."""
-import base64
 import json
 import os
 import re
 import shlex
 import subprocess
-import threading
 import time
 
 from gi.repository import Gdk, GLib, Gtk
@@ -19,8 +17,8 @@ import sdr_jobs
 import sea_decode
 import store
 from cm_radio import block, column, fitted, sheet
-from connectors import number
 from page_sdr import ago
+from soundfeed import SoundFeed
 from ui import L, button, clear, dropdown, hbox, steady, toggle_group, vbox
 from upright import Columns
 
@@ -342,54 +340,7 @@ def list_of(box):
         w = w.get_next_sibling()
 
 
-class Feed:
-    """The sound of a connected radio, on its way into the reader. A thread writes, so that a slow reader holds nothing up."""
+class Feed(SoundFeed):
+    """The sound of a connected radio into the reader."""
     def __init__(self, kind, hz, folder, radio):
-        self.kind, self.hz, self.folder, self.radio = kind, hz, folder, radio
-        self.parts, self.came, self.proc, self.rate, self.done = [], threading.Condition(), None, 0, False
-        threading.Thread(target=self.run, daemon=True).start()
-
-    def put(self, m):
-        rate, data = number(m.get("rate"), 8000, 192000), base64.b64decode(m["data"])
-        if rate and len(data) % 2 == 0:
-            with self.came:
-                self.parts.append((int(rate), data))
-                del self.parts[:-200]
-                self.came.notify()
-
-    def run(self):
-        while True:
-            with self.came:
-                while not self.parts and not self.done:
-                    self.came.wait()
-                if self.done:
-                    break
-                rate, data = self.parts.pop(0)
-            try:
-                if rate != self.rate or self.proc is None:
-                    self.close()
-                    self.rate = rate
-                    self.proc = subprocess.Popen(["python3", "-I", os.path.join(HERE, "sea_decode.py"), self.kind, str(self.hz), str(rate), self.folder], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
-                self.proc.stdin.write(data)
-                self.proc.stdin.flush()
-            except OSError:
-                self.done = True
-        self.close()
-
-    def close(self):
-        if self.proc:
-            try:
-                self.proc.stdin.close()
-            except OSError:
-                pass
-            self.proc = None
-
-    def over(self):
-        return self.done or self.radio.status not in ("running", "starting", "waiting")
-
-    def end(self):
-        with self.came:
-            self.done = True
-            self.came.notify()
-
-
+        super().__init__(lambda rate: ["python3", "-I", os.path.join(HERE, "sea_decode.py"), kind, str(hz), str(rate), folder], radio)

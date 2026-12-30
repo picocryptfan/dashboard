@@ -62,12 +62,18 @@ def refused(what, *a):
 def test_put_in_and_back():
     here, before = f"{HOME}/live", f"{HOME}/before"
     live("0.1.0")
+    for f in ("voices/one.onnx", "models/big.bin", "sounds/voices/ding.wav"):
+        os.makedirs(os.path.dirname(f"{here}/{f}"), exist_ok=True)
+        with open(f"{here}/{f}", "w") as o:
+            o.write("sound")
     r = {"version": "0.2.0", "url": "x"}
     top = update.fetch(r, lambda *_: packed("0.2.0", extra=[("dashboard/only_new.py", "")]))
     said = update.put_in(top, here, before)
     assert "asked: --without-tabkeys, 1" in said and update.mine(here) == "0.2.0" and update.earlier(before) == "0.1.0"
     assert not os.path.exists(update.WORK), "tidied up"
+    assert not os.path.exists(f"{before}/voices") and not os.path.exists(f"{before}/models") and os.path.exists(f"{before}/sounds/voices/ding.wav"), "what was downloaded isn't kept twice"
     rescue.back(here, before)
+    assert os.path.exists(f"{here}/voices/one.onnx") and os.path.exists(f"{here}/models/big.bin")
     assert update.mine(here) == "0.1.0" and not os.path.exists(f"{here}/only_new.py") and os.path.exists(f"{here}/only_old.py")
 
 

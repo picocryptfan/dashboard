@@ -12,6 +12,7 @@ import callsigns
 import cm_trail
 import look
 import wxlayer
+from cm_map import first_things_first
 from cm_tablet import ChartTablet
 
 
@@ -37,6 +38,15 @@ def test_heights():
     assert abs(cm_trail.way_time(9, 0, 4.5) - 2) < 1e-9
     assert abs(cm_trail.way_time(9, 600, 4.5) - 3) < 1e-9       # an hour more for 600 m up
     assert cm_trail.way_time(90, 600, 90) < 1.1                 # by car the hill hardly counts
+
+
+def test_warnings_first():
+    """What is wrong with a route comes right after its length: there is only room for a few lines."""
+    bad, tide = "<span foreground='#fa0'><b>Close to 2 rocks</b></span>", "With the tide at Toronto: enough water 10:00–14:00"
+    got = first_things_first(["Elevation 246 ft", "Water route <b>5.1 nmi</b>", "9.8 ft of water or more on the chart", bad, tide, "<span alpha='70%'>Not for navigation</span>"])
+    assert got == ["Water route <b>5.1 nmi</b>", bad, tide, "9.8 ft of water or more on the chart", "<span alpha='70%'>Not for navigation</span>"], got
+    assert first_things_first(["Elevation 246 ft", "Route <b>12 km</b>, about <b>15 min</b>", bad]) == ["Route <b>12 km</b>, about <b>15 min</b>", bad, "Elevation 246 ft"]
+    assert first_things_first(["Elevation 246 ft", "Open until 17:00"]) == ["Elevation 246 ft", "Open until 17:00"]
 
 
 def test_drawings():

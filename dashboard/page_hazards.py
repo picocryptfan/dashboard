@@ -1,7 +1,9 @@
 """Hazards on the map: marking one with two taps, warnings on the way, and the reports of the authorities.
 The logic is in hazards.py."""
+import collections
 import math
 import os
+import sys
 import threading
 import time
 
@@ -14,7 +16,11 @@ import hazards
 import icons
 import marine
 import nav
+import overhead
 import reports
+import departure
+import rocks
+import sealanes
 import store
 import units
 import voicenav
@@ -56,7 +62,7 @@ class HazardPage:
         self.hazards = hazards.Hazards()
         self.reports = Reports(self)
         self.hz_at = None               # where the next mark goes
-        self.hz_checked = 0.0
+        self.hz_checked, self.lookout, self.rocks_asked, self.low_ahead = 0.0, rocks.Lookout(), 0.0, overhead.Ahead()
         self.lane_seen, self.lane_told = 0.0, None
 
     # ------------------------------------------------------------------ marking
@@ -113,11 +119,12 @@ class HazardPage:
             e = keyboard_on_focus(Gtk.Entry(placeholder_text="Key", text=keys.get(p, ""), width_chars=16), self)
             self.hz_keys[p] = e
             rows.append(hbox(L(name, "body", hexpand=True), e, spacing=8))
-        self.hz_draft, self.hz_keel = (keyboard_on_focus(Gtk.Entry(width_chars=5), self) for _ in range(2))
+        self.hz_draft, self.hz_keel, self.hz_air, self.hz_kn = (keyboard_on_focus(Gtk.Entry(width_chars=5), self) for _ in range(4))
         self.fill_draft()
         box = vbox(L("Reports", "card-title"), self.hz_status,
                    L("Quebec and British Columbia come by themselves. Road closures of these provinces need a free key: make an account on their 511 website, then Developers.", "row-sub"),
                    *rows, hbox(L("Draft of the boat", "body", hexpand=True), self.hz_draft, spacing=8), hbox(L("Water under the keel", "body", hexpand=True), self.hz_keel, spacing=8),
+                   hbox(L("Height above the water", "body", hexpand=True), self.hz_air, spacing=8), hbox(L("Usual speed", "body", hexpand=True), self.hz_kn, spacing=8),
                    button("Save", self.on_hazard_settings, "big accent-btn"), spacing=8,
                    margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
         widths(box, 430, 330)
@@ -131,9 +138,11 @@ class HazardPage:
     def fill_draft(self):
         """Again whenever the unit changes: a number typed in feet must never be read as metres."""
         draft, keel = self.settings.get("draft_m"), self.settings.get("keel_m")
-        for e, v in ((self.hz_draft, draft), (self.hz_keel, hazards.KEEL_M if keel is None else keel)):
+        for e, v in ((self.hz_draft, draft), (self.hz_keel, hazards.KEEL_M if keel is None else keel), (self.hz_air, self.settings.get("air_m"))):
             e.set_placeholder_text(units.HEIGHT)
             e.set_text("" if v is None else units.depth_number(v))
+        self.hz_kn.set_placeholder_text("kn")
+        self.hz_kn.set_text(f"{self.settings['cruise_kn']:g}" if self.settings.get("cruise_kn") else "")
 
     def show_report_sources(self):
         out = []
@@ -148,9 +157,13 @@ class HazardPage:
     def on_hazard_settings(self):
         self.settings["road_keys"] = {p: e.get_text().strip() for p, e in self.hz_keys.items() if e.get_text().strip()}
         try:
-            self.settings["draft_m"], self.settings["keel_m"] = (units.read_depth(e.get_text()) for e in (self.hz_draft, self.hz_keel))
+            self.settings["draft_m"], self.settings["keel_m"], self.settings["air_m"] = [units.read_depth(e.get_text(), most) for e, most in ((self.hz_draft, 40), (self.hz_keel, 40), (self.hz_air, 100))]
+            kn = float(self.hz_kn.get_text().lower().replace("kn", "").strip().replace(",", ".") or 0)
+            if not 0 <= kn <= 80:
+                raise ValueError("not a speed of a boat")
+            self.settings["cruise_kn"] = kn or None
         except ValueError:
-            self.toast(f"Draft and water under the keel must be numbers, such as {units.depth(1.2)}")
+            self.toast(f"The boat's figures must be numbers, such as {units.depth(1.2)}")
             return
         self.save_settings()
         if self.settings["road_keys"] and not self.testing:
@@ -206,6 +219,62 @@ class HazardPage:
         self.hazards.need = self.water_need()
         for h, d in self.hazards.update(now, lat, lon, speed * 3.6 if speed is not None else None, course, self.picker.mode)[:3]:
             self.warn_hazard(h, d)
+        if self.picker.mode == "boat" and self.settings.get("rocks_ahead", True):
+            if now - self.rocks_asked > 600 and not self.testing:
+                self.rocks_asked = now
+                threading.Thread(target=self.rocks_around, args=(lat, lon), daemon=True).start()
+            found = self.lookout.ahead(now, lat, lon, speed * 3.6 if speed is not None else None, course, self.water_need() or marine.ANY_BOAT_M)
+            if found:
+                self.warn_rocks(found)
+            for r, d in self.low_ahead.look(now, lat, lon, speed * 3.6 if speed is not None else None, course, self.settings.get("air_m"))[:2]:
+                self.warn_low(r, d)
+
+    def rocks_around(self, lat, lon):
+        """The rocks, wrecks and low bridges for the next few miles, if they aren't saved yet: also without a route."""
+        try:
+            if feeds.Online.ok():
+                keys = rocks.tiles(lat - 0.1, lon - 0.15, lat + 0.1, lon + 0.15)
+                if rocks.get(keys):
+                    self.lookout.at = None              # look again
+                if self.settings.get("air_m"):
+                    overhead.get(keys, marine.bridges_near(lat, lon))
+        except Exception:
+            sys.excepthook(*sys.exc_info())
+
+    def warn_rocks(self, found):
+        """Rocks or wrecks of the chart ahead, the nearest first."""
+        r, d = found[0]
+        name, deep = rocks.title(r), r["depth"]
+        water = "depth not known" if deep is None else "awash" if deep == 0 else "above the water at low tide" if deep < 0 else f"{units.depth(deep)} of water over it"
+        more = f" and {len(found) - 1} more" if len(found) > 1 else ""
+        text = f"{name}{more} ahead · {metres(d) + ' away' if d >= 30 else 'here'} · {water} · {time.strftime('%H:%M')}"
+        blackbox.note("rocks", name=name, m=round(d), n=len(found), depth=deep)
+        if self.area_event:
+            self.toast(text)
+        else:
+            self.area_msg.set_text(text)
+            self.area_banner.set_visible(True)
+        if not self.testing:
+            nav.play(nav.WARN_SOUND, 2)
+            nav.notify(f"{name}{more} ahead", f"{metres(d)} · {water}", True)
+            said = f"{units.say_depth(deep)} of water over it" if deep and deep > 0 else water
+            self.speaker.say(f"Warning. {name}{more} ahead, {voicenav.say_dist(d)}, {said}", urgent=True)
+
+    def warn_low(self, r, d):
+        """A bridge or a power line ahead that this boat may not pass."""
+        name, opens = overhead.title(r), overhead.fits(r, self.settings["air_m"]) == "opens"
+        high = f"{units.depth(r['clear'])} at high water" + (" when closed" if opens else "")
+        text = f"{name} ahead · {metres(d)} away · {'has to open for you' if opens else 'may be too low'}, {high} · {time.strftime('%H:%M')}"
+        blackbox.note("low", name=name, m=round(d), clear=r["clear"])
+        if self.area_event:
+            self.toast(text)
+        else:
+            self.area_msg.set_text(text)
+            self.area_banner.set_visible(True)
+        if not self.testing:
+            nav.play(nav.WARN_SOUND, 2)
+            nav.notify(f"{name} ahead", f"{metres(d)} · {high}", True)
+            self.speaker.say(f"Warning. {name} ahead, {voicenav.say_dist(d)}. {'It has to open for you' if opens else 'It may be too low for your boat'}: {units.say_depth(r['clear'])}.", urgent=True)
 
     def warn_hazard(self, h, d):
         name = hazards.title(h)
@@ -263,13 +332,21 @@ class HazardPage:
 
     def water_route(self, a, b, decl):
         """A boat's route that keeps off the dangers known here, as far as there is another way (in the router's thread)."""
-        now, need = time.time(), self.water_need()
+        now, need, air = time.time(), self.water_need(), self.settings.get("air_m")
         chart, online = self.map.renderer, not self.testing and feeds.Online.ok()        # offline: with the depths that are saved
+        until = time.monotonic() + 40               # for all questions together: a route with what is saved is better than none
         if online:
-            marine.get_depths(chart.fetcher, a, b)
-        r, err = marine.route(chart, a, b, decl, need)
-        if r and online and marine.get_depths_along(chart.fetcher, r["shape"]):
-            r, err = marine.route(chart, a, b, decl, need)
+            marine.get_depths(chart.fetcher, a, b, min(20, until - time.monotonic()))
+            marine.get_rocks(a, b, min(20, until - time.monotonic()))
+            sealanes.get(*marine._box(a, b), min(20, until - time.monotonic()))
+        r, err = marine.route(chart, a, b, decl, need, air=air)
+        if r and online:
+            more = (marine.get_depths_along(chart.fetcher, r["shape"], until - time.monotonic()), marine.get_rocks_along(r["shape"], until - time.monotonic()),
+                    marine.get_overhead(r["shape"], max(5, min(15, until - time.monotonic()))))
+            if any(more):
+                r, err = marine.route(chart, a, b, decl, need, air=air)
+                if r and more[2] and marine.get_overhead(r["shape"], max(0, until - time.monotonic())):         # it may go another way now, under other bridges
+                    r["over"] = overhead.crossed(r["shape"], r["bridges"], air, 2.2 * r["cell_m"])
         if not r:
             return r, err
         lat, lon = [p[0] for p in r["shape"]], [p[1] for p in r["shape"]]
@@ -280,7 +357,7 @@ class HazardPage:
             return [h for h, _km in self.hazards.on_route(r["shape"], now, "boat", marine.KEEP_OFF_M * 0.9, dangers)]
         first = met(r)
         if first:
-            other, _err = marine.route(self.map.renderer, a, b, decl, need, dangers)
+            other, _err = marine.route(self.map.renderer, a, b, decl, need, dangers, air)
             if other:
                 still = {id(h) for h in met(other)}
                 r = other
@@ -295,10 +372,6 @@ class HazardPage:
             found = self.hazards.on_route(r["shape"], time.time(), "boat" if r.get("marine") else "car") if len(r.get("shape", ())) > 1 else []
             r["hazards"] = [x for x in found if not hazards.deep_enough(x[0], need) and x[0] not in r.get("no_way", ())]
         out = []
-        if r.get("bridges"):
-            km = r["bridges"]
-            out.append("Goes under " + ("a bridge" if len(km) == 1 else f"{len(km)} bridges") + " at "
-                       + ", ".join(f"{k / marine.NM:.1f}" for k in km[:4]) + " nmi: check that your boat fits")
         if r.get("marine") and not self.settings.get("draft_m"):
             out.append("Set your boat's draft (System, Settings, Boat and hazards) to judge shallow places for it")
         if r.get("no_way"):
@@ -309,6 +382,95 @@ class HazardPage:
         if r.get("around"):
             out.append("Goes around: " + esc(", ".join(dict.fromkeys(hazards.title(h) for h in r["around"][:3]))))
         return out
+
+    @staticmethod
+    def over_words(r):
+        """What the route's card says about bridges and power lines: what is too low as a warning, the rest in one line."""
+        over, air = r.get("over") or [], r.get("air")
+        if not over:
+            return []
+
+        def one(x, clear=True):
+            return f"{esc(overhead.title(x))} at {x['km'] / marine.NM:.1f} nmi" + (f", {units.chart_depth(x['clear'])}" if clear and x["clear"] is not None else "")
+
+        def more(what, shown):
+            return f" and {len(what) - shown} more" if len(what) > shown else ""
+        out, how = [], [overhead.fits(x, air) if air else None for x in over]
+        low = [x for x, f in zip(over, how) if f is False]
+        if low:
+            out.append(warn(f"<b>Too low for your {units.depth(air)}</b>: {'; '.join(map(one, low[:2]))}{more(low, 2)}. No way around found"))
+        tight = [x for x, f in zip(over, how) if f == "tight"]
+        if tight:
+            out.append(warn(f"<b>Very little room</b>: {'; '.join(map(one, tight[:2]))}{more(tight, 2)}"))
+        opens = [x for x, f in zip(over, how) if f == "opens"]
+        if opens:
+            out.append(warn(f"<b>Has to open</b>: {'; '.join(map(one, opens[:2]))} closed{more(opens, 2)}"))
+        unknown = [x for x, f in zip(over, how) if f == "unknown" or not air and x["clear"] is None]
+        if unknown:
+            text = f"<b>Height not on the chart</b>: {'; '.join(one(x, False) for x in unknown[:2])}{more(unknown, 2)}"
+            out.append(warn(text) if air else text)
+        known = [x for x in over if x["clear"] is not None]
+        if known and not low and not tight:
+            x = min(known, key=lambda x: x["clear"])
+            count = [(n, k) for k, n in collections.Counter(x["kind"] for x in over).items()]
+            out.append("Goes under " + " and ".join(f"{n} {k.lower()}{'s' * (n > 1)}" if n > 1 else f"a {k.lower()}" for n, k in count) + f", {'the lowest: ' if len(over) > 1 else ''}{one(x)}")
+        if not air:
+            out.append("Your boat's height isn't set yet (System, Settings, Boat and hazards)")
+        elif known:
+            out.append("Heights count from high water")
+        return out
+
+    def boat_kn(self):
+        """The boat's speed for plans: how fast it goes now, or what was set, or 5 kn."""
+        now = (self.speed or 0) * 1.943844
+        return now if now >= 3 else self.settings.get("cruise_kn") or 5.0
+
+    def sea_words(self, r):
+        """What the route's card says about wind and waves on the way, and a better time to leave. Worked out again every 10 minutes, or for another speed."""
+        kn = self.boat_kn()
+        want = id(r["shape"]), round(kn), int(time.time() // 600), max((a.fetched for a in self.forecast.areas), default=0), self.forecast.model
+        if getattr(self, "sea_was", (None,))[0] != want:
+            self.sea_was = want, departure.advise(self.forecast, r["shape"], kn)
+        got = self.sea_was[1]
+        if not got:
+            return []
+
+        def one(t):
+            return f"wind up to {t['wind']:.0f} kn" + (f", gusts {t['gust']:.0f}" if t["gust"] and t["gust"] > t["wind"] + 4 else "") + (
+                f", waves {units.depth(t['waves'])}" if t["waves"] is not None else "")
+        t = got["now"]
+        text = f"{'Leaving now' if not self.speed or self.speed < 1.5 else 'On the way'}: {one(t)}" + (f", forecast for {t['known']:.0%} of the way" if t["known"] < 0.95 else "")
+        text = warn(text) if t["wind"] >= departure.STRONG_KN or (t["waves"] or 0) >= departure.HIGH_M else text
+        c = got["calmer"]           # in the same line: the card puts warnings first, and this belongs to it
+        return [text + (f". <b>Calmer from {time.strftime('%A %H:%M', time.localtime(c['leave']))}</b>: {one(c)}" if c else "")]
+
+    @staticmethod
+    def lane_words(r):
+        """What the route's card says about shipping lanes."""
+        out, lanes = [], r.get("lanes") or []
+
+        def at(x):
+            return f"{x['km'] / marine.NM:.1f}"
+        for x in lanes:
+            if x["what"] == "against":
+                out.append(warn(f"<b>Against the ships</b> in a shipping lane for {x['long'] / marine.NM:.1f} nmi, from {at(x)} nmi. No way around found"))
+            elif x["what"] in ("zone", "along"):
+                out.append(f"{'In the zone between shipping lanes' if x['what'] == 'zone' else 'Along a shipping lane, with the ships,'} for {x['long'] / marine.NM:.1f} nmi, from {at(x)} nmi")
+        over = [x for x in lanes if x["what"] == "across"]
+        if over:
+            out.append(f"Crosses {'shipping lanes' if len(over) > 1 else 'a shipping lane'} at {' and '.join(', '.join(map(at, over)).rsplit(', ', 1))} nmi, "
+                       + ("at a right angle" if max(x["off"] for x in over) < 25 else "at a right angle if you can"))
+        return out
+
+    @staticmethod
+    def rock_words(found):
+        """A warning about the rocks and wrecks of the chart that a boat's route passes closer than it should. found: from rocks.close()."""
+        r, m, km = found[0]
+        d = r["depth"]
+        deep = "depth not known" if d is None else "awash at lowest tide" if d == 0 else f"stands {units.chart_depth(-d)} out of the water at lowest tide" if d < 0 else \
+            f"{units.chart_depth(d)} deep at lowest tide"
+        what = f"<b>Close to {len(found)} rocks or wrecks</b>, the nearest" if len(found) > 1 else f"<b>Close to a danger on the chart</b>: {esc(rocks.title(r))},"
+        return warn(f"{what} {units.height(m)} from the route at {km / marine.NM:.1f} nmi, {deep}")
 
     def shoal_words(self, shoal, need):
         """A warning about the shallowest place of a boat's route, and when the tide makes up for it."""

@@ -35,6 +35,7 @@ from array import array
 from geo import km_apart
 
 DIR = os.path.expanduser("~/Maps/layers")
+GIVEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "given")          # small ones that come with the program, for all who don't have their own
 
 LAYERS = [
     {"key": "protected", "title": "Parks & protected areas", "geom": "polygon", "minzoom": 6,
@@ -68,11 +69,16 @@ _LO_ZOOM = {}
 _ZCOL = {}
 
 
+def file_of(key):
+    own, given = _BY_KEY[key]["file"], os.path.join(GIVEN, key + ".sqlite")
+    return own if os.path.exists(own) or not os.path.exists(given) else given
+
+
 def _db(key):
     cache = getattr(_local, "dbs", None)
     if cache is None:
         cache = _local.dbs = {}
-    path = _BY_KEY[key]["file"]
+    path = file_of(key)
     try:
         st = os.stat(path)
     except OSError:
@@ -93,7 +99,7 @@ def _db(key):
 
 
 def available():
-    return [l for l in LAYERS if os.path.exists(l["file"])]
+    return [l for l in LAYERS if os.path.exists(file_of(l["key"]))]
 
 
 # the layers the Downloads page can bring: name on the map: (its file, what to get there)
@@ -106,7 +112,7 @@ DEPTHS = os.path.expanduser("~/Maps/depths")
 def missing(name):
     """Whether a layer of the map lives in a file, and that isn't here."""
     known = _BY_KEY.get(FETCHED.get(name, (name,))[0])
-    return bool(known) and not os.path.exists(known["file"]) and not (name == "bathymetry" and glob.glob(DEPTHS + "/*.db"))
+    return bool(known) and not os.path.exists(file_of(known["key"])) and not (name == "bathymetry" and glob.glob(DEPTHS + "/*.db"))
 
 
 def offered(name):

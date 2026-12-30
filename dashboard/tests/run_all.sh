@@ -19,13 +19,14 @@ part player timeout 100 tests/offscreen.sh python3 tests/test_player.py &
 part ownpage_files timeout 60 tests/offscreen.sh python3 tests/test_ownpage_files.py &
 part rescue timeout 90 tests/offscreen.sh python3 tests/test_rescue.py &
 part upright timeout 60 tests/offscreen.sh python3 tests/test_upright.py &
+part here timeout 80 python3 tests/test_here.py &
 # four at a time: there are four processor threads, and with more the time limits would mean nothing
 export OUT; export -f part
-printf '%s\n' hazards tracks sigid sigmarks auto_light backup backup_names mesh_port radios rounds tips lastheard blackbox marine_route propagation gps motion areas look logic nav_logic anchor \
-    desk connectors hamlib_connector posfrom onelog logcases falling heard sleepguard busy connect_page ownpage meshcore sources first_touch names names_once update conn_help phonegps coast_radio voice fuel answers dashcam units glide resume chart measure rewind azimuth doppler feeds sdr bigtiles marine_feed towns crashnote malachite malachite_connector books packs libraries players programs world setup gpsfind | xargs -P 4 -I{} bash -c 'part {} timeout 120 python3 tests/test_{}.py'
+printf '%s\n' hazards tracks sigid sigmarks auto_light backup backup_names mesh_port radios rounds tips lastheard blackbox marine_route rocks overhead sealanes departure newcomer propagation gps motion areas look logic nav_logic anchor \
+    desk connectors soundfeed borders mapstate hamlib_connector posfrom onelog logcases falling heard sleepguard busy connect_page ownpage meshcore sources first_touch names names_once update conn_help phonegps coast_radio voice fuel answers dashcam units glide resume chart measure rewind azimuth doppler feeds sdr bigtiles marine_feed towns crashnote malachite malachite_connector books packs libraries players programs world setup gpsfind | xargs -P 4 -I{} bash -c 'part {} timeout 120 tests/no_net.sh python3 tests/test_{}.py'
 wait
 # these two hold what a finger waits for to tenths of a second: alone, or they would measure the other tests
-for t in; do part "$t" timeout 120 python3 "tests/test_$t.py"; done
+for t in; do part "$t" timeout 120 tests/no_net.sh python3 "tests/test_$t.py"; done
 echo "== every page, every map, a trip on the road and one at sea"
 # two test screens at a time: their pictures are drawn by the processor
 (part maps2 tour maps2 topo,online
@@ -67,6 +68,8 @@ part cphone_fits python3 -c "import glob, struct, re, sys
 f = glob.glob('$OUT/cphone*/*.png'); none = [d for d in glob.glob('$OUT/cphone*/') if not glob.glob(d + '*.png')]; w = {struct.unpack('>I', open(x, 'rb').read(20)[16:20])[0] for x in f}
 small = [m for x in glob.glob('$OUT/cphone*.txt') for m in re.findall(r'page (\\w+): .*drawn at ([\\d.]+)|(panel .* TOO WIDE.*)', open(x).read())]
 print(len(f), 'pictures', w, small, 'nothing in', none); sys.exit(bool(none) or w != {360} or bool(small))"
+# a page without a picture is a page that nobody looked at
+grep -l "^no picture for" "$OUT"/*.txt | xargs -r -n1 basename | sed 's/.txt$/ (pictures missing)/' >> "$OUT/failed"
 echo "pictures: $(find "$OUT" -name "*.png" | wc -l) · missing: $(cat "$OUT"/*.txt | grep -c "^no picture for") · errors: $(cat "$OUT"/*/errors.log 2>/dev/null | grep -c '^---')"
 echo "== map: gaps at the edges while it moves, then the stress test"
 part finger timeout 90 tests/offscreen.sh python3 tests/test_finger.py

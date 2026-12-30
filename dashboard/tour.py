@@ -31,6 +31,8 @@ import glob
 import heard
 import radios
 import regions
+import overhead
+import rocks
 import sigid
 import smallwin
 import json
@@ -384,13 +386,14 @@ class Tour:
     def tablet_part(self, a):
         """The parts of the settings, and the pages that need something to show first."""
         app = self.app
-        if a in ("you", "maps", "sound", "warnings", "hazards", "credits"):
+        if a in ("you", "maps", "sound", "warnings", "hazards", "hazards keys", "credits"):
+            a, *keys = a.split()
             app.go_page("settings")
             list(app.cm_set_keys.values())[("you", "units", "maps", "sound", "warnings", "hazards", "credits").index(a) + 1].set_active(True)
             if a == "hazards":
                 app.settings.update(draft_m=1.2, keel_m=0.6)        # a made-up boat, never the user's
                 app.fill_draft()
-                app.hz_rows.set_visible(True)
+                app.hz_rows.set_visible(bool(keys))
         elif a.startswith("coast"):             # "coast": a text; "coast fax": what can be chosen for charts, while one comes in
             import sdr_jobs
             app.co_since, sdr_jobs.current_job = time.monotonic(), lambda check=True: "coast rtlsdr"
@@ -617,7 +620,7 @@ class Tour:
         elif a == "hold":                       # made-up: nothing behind it can send
             k = next(k for k, r in app.conn.radios.items() if "send" in r.can)
             r, key = app.conn.radios[k], app.cx_pages[k].hold_key
-            r.take_state({"hz": 146520000, "mode": "FM", "sending": False, "ended": "released"})
+            r.tune(146_940_000)                 # a repeater's output: it sends 600 kHz lower, and the key says so
             app.go_page("sdr")
             app.cx_show(str(k))
 
@@ -628,7 +631,7 @@ class Tour:
             def step(ms, do, word):
                 GLib.timeout_add(ms, lambda: do() and False)
                 GLib.timeout_add(ms + 150, look, word)
-            step(300, key.down, "finger down")
+            step(700, key.down, "finger down")
             GLib.timeout_add(1900, look, "still down")
             step(2000, key.up, "let go")
             step(2300, key.down, "down again")
@@ -799,7 +802,7 @@ class Tour:
         if env("TD_TOUR_CX"):
             steps += [("connector", k, None) for k in (env("TD_TOUR_CX").split(",") if env("TD_TOUR_CX") != "1" else ("nothing", "connect", "Everything", "settings", "heard", "Plain", "Receiver", "None", "list", "who", "have", "tap", "stop", "stop map", "hold", "marks", "distress", "distress map"))]
         if env("TD_TOUR_PARTS"):
-            steps += [("part", k, None) for k in ("you", "maps", "sound", "warnings", "hazards", "credits", "version", "version new", "coast", "coast fax", "saved", "answer", "wrong", "wrong lightning", "book") if env("TD_TOUR_PARTS") == "1" or k in env("TD_TOUR_PARTS").split(",")]
+            steps += [("part", k, None) for k in ("you", "maps", "sound", "warnings", "hazards", "hazards keys", "credits", "version", "version new", "coast", "coast fax", "saved", "answer", "wrong", "wrong lightning", "book") if env("TD_TOUR_PARTS") == "1" or k in env("TD_TOUR_PARTS").split(",")]
         if env("TD_TOUR_ASK"):
             steps += [("ask", "q", env("TD_TOUR_ASK"))] + [("wait", i, None) for i in range(5)]
         if env("TD_TOUR_ALARM"):
@@ -816,7 +819,9 @@ class Tour:
         if env("TD_TOUR_SEARCH"):
             steps += [("search", i, t) for i, t in enumerate(env("TD_TOUR_SEARCH").split("|"))]
         if env("TD_TOUR_HAZARDS"):          # 1, or some of them: shoal,shoal2
-            steps += [("hazard", k, None) for k in ("pick", "shallow", "around", "shoal", "shoal2", "list", "quebec", "warning", "ships", "notice", "harbour") if env("TD_TOUR_HAZARDS") == "1" or k in env("TD_TOUR_HAZARDS").split(",")]
+            steps += [("hazard", k, None) for k in ("pick", "shallow", "around", "shoal", "shoal2", "rocks", "bridges", "lanes", "leave", "ahead", "low", "here", "here2", "here3", "list", "quebec", "warning", "ships", "notice", "harbour") if env("TD_TOUR_HAZARDS") == "1" or k in env("TD_TOUR_HAZARDS").split(",")]
+        if env("TD_TOUR_HAZARDS") == "here-steps":
+            steps.append(("hazard", "here-steps", None))
         if env("TD_TOUR_PROP"):
             steps += [("prop", k, None) for k in ("Europe", "Nearby (to 400 km)", "map")]
         if env("TD_TOUR_WX"):
@@ -887,7 +892,7 @@ class Tour:
             return False
         if kind == "hazard":
             self.hazard(a)
-            GLib.timeout_add_seconds(6 if a in ("around", "quebec", "ships", "notice", "harbour") else 3, self.step)
+            GLib.timeout_add_seconds(45 if a == "here-steps" else 6 if a in ("around", "quebec", "ships", "notice", "harbour") else 3, self.step)
             return False
         if kind == "data":
             for k in ("wxmap", *FROM):
@@ -1269,6 +1274,112 @@ class Tour:
             app.select(43.5930, -79.2600)
             app.on_route()
             app.map.set_center(43.62, -79.32, 11.5)
+        elif what == "ahead":                       # made-up ones on the track
+            app.set_base("marine")
+            stones = [{"id": f"t{i}", "rock": k, "name": n, "what": "", "depth": d, "pts": [(43.6200 + 0.001 * (i + 1), -79.3700)], "area": False} for i, (k, n, d) in
+                      enumerate((("Wreck", "JANE ROE", 1.2), ("Rock", "", None)))]
+            rocks.near, app.picker.mode, app.hz_checked = lambda *_a: stones, "boat", 0
+            app.check_hazards(time.time(), 43.6180, -79.3700, 3.6, 0)
+        elif what == "low":                         # a made-up one on the track
+            app.settings.update(draft_m=1.8, keel_m=1.2, air_m=11.0)
+            app.set_base("marine")
+            overhead.near = lambda *_a: [{"kind": "Bridge", "name": "MADE UP BRIDGE", "clear": 9.1, "clear_open": None, "opens": False, "band": 1, "area": False,
+                                          "pts": [[(43.6200, -79.3730), (43.6200, -79.3670)]]}]
+            app.picker.mode, app.hz_checked = "boat", 0
+            app.check_hazards(time.time(), 43.6180, -79.3700, 11.0, 0)
+        elif what == "leave":                       # a made-up forecast
+            import departure
+            app.set_base("marine")
+            app.settings["cruise_kn"] = 8
+            one = {"wind": 22.0, "gust": 31.0, "waves": 1.7, "known": 1.0, "leave": time.time()}
+            departure.advise = lambda *_a, **_k: {"now": one, "calmer": {**one, "wind": 8.0, "gust": 11.0, "waves": 0.4, "leave": 1798974000 - time.timezone + 7 * 3600}, "kn": 8}
+            app.sea_was = None,
+            r, _err = app.water_route(self.pos, (43.5930, -79.2600), 0.0)
+            r.update(dest=(43.5930, -79.2600))
+            app.route_n += 1
+            app.route_done(r, "", app.route_n)
+            app.list_btn.set_active(False)
+            app.select(43.5930, -79.2600)
+            app.map.set_center(43.60, -79.30, 12.5)
+        elif what == "here-steps":                  # tests/test_here.py: the key and its list, pressed one after the other
+            from cm_map import Tick, kids
+            said, app.toast = [], lambda t, *_a, **_k: said.append(t)
+
+            def ticks():
+                return [w for w in kids(app.he_list) if isinstance(w, Tick)]
+
+            def line(name):
+                print("here:", name, "|", app.he_name, "|", app.he_key.get_visible(), "|", app.he_words.get_text(), "|", app.he_head.get_text(), "|", len(ticks()), "|", ",".join(sorted(app.he_picked)), "|", app.he_get.get_sensitive(), "|",
+                      app.he_say.get_text(), "|", said[-1] if said else "", flush=True)
+
+            def guide(on):
+                app.guiding = on
+            todo = [lambda: app.map.set_center(43.65, -79.38, 10.5), lambda: line("toronto"), lambda: app.he_key.emit("clicked"), lambda: line("open"),
+                    lambda: [t.set_active(True) for t in ticks()[1:4]], lambda: line("ticked"), lambda: app.he_get.emit("clicked"), lambda: line("got"),
+                    lambda: ticks()[0].set_active(True), lambda: app.map.set_center(40.71, -74.01, 9.5), lambda: line("new york"), lambda: app.map.set_center(43.0, -45.0, 9.5), lambda: line("ocean"),
+                    lambda: app.cm_want("here", False), lambda: line("shut"), lambda: app.map.set_center(48.86, 2.35, 9.0), lambda: line("paris"), lambda: app.set_base("marine"), lambda: line("paris at sea"),
+                    lambda: guide({}), lambda: guide(True), lambda: line("guided"), lambda: guide(None), lambda: app.map.set_center(48.86, 2.35, 4.0), lambda: line("far out")]
+
+            def go():
+                app.he_tick()
+                if not app.he_busy and go.wait <= 0:
+                    if not todo:
+                        app.quit()
+                        return False
+                    try:
+                        todo.pop(0)()
+                    except Exception as e:
+                        print("here: broken", repr(e), flush=True)
+                    go.wait = 4
+                go.wait -= 1
+                return True
+            go.wait = 0
+            GLib.timeout_add(60, go)
+        elif what in ("here", "here2", "here3"):    # the maps of the region under the map, made up: the key, the list, the list of a whole state
+            import mapstate
+            rows = [("streets", 1, "saved", None), ("addresses", 0, "missing", 176e6), ("businesses", 1, "saved", None), ("topo", 0.37, "part", 590e6), ("charts", 0.42, "coming", None), ("depths", 0, "missing", 19e6),
+                    ("elevation", 0, "waiting", 72e6), ("land", 1, "saved", None), ("sites", 0, "missing", 12e6), ("licences", 0, "missing", 12e6)][:7 if what == "here3" else 10]
+            mapstate.rows = lambda _name, _view=None: [{"kind": k, "share": s, "state": "missing" if what == "here3" else st, "size": n, "can": k != "streets", "about": "", "area": what != "here3" and k in mapstate.SERVICE} for k, s, st, n in rows]
+            app.set_base("street")
+            app.map.set_center(*((40.71, -74.01, 9.5) if what == "here3" else (43.6532, -79.3832, 10.5)))
+            app.he_at = app.he_seen = None
+            GLib.timeout_add(300, lambda: (app.he_tick(), app.he_tick(), False)[-1])
+            if what != "here":
+                GLib.timeout_add(900, lambda: (app.he_open(), app.he_pick("topo", True), app.he_fill(), False)[-1])
+        elif what == "lanes":                       # made-up ones on a route
+            app.set_base("marine")
+            r, _err = app.water_route(self.pos, (43.5930, -79.2600), 0.0)
+            r.update(dest=(43.5930, -79.2600), lanes=[{"what": "across", "km": 4.4, "long": 2.0, "off": 6.0}, {"what": "against", "km": 7.4, "long": 2.2, "off": 80.0}])
+            app.route_n += 1
+            app.route_done(r, "", app.route_n)
+            app.list_btn.set_active(False)
+            app.select(43.5930, -79.2600)
+            app.map.set_center(43.60, -79.30, 12.5)
+        elif what == "bridges":                     # made-up ones on a route
+            app.settings.update(draft_m=1.8, keel_m=1.2, air_m=11.0)
+            app.set_base("marine")
+            r, _err = app.water_route(self.pos, (43.5930, -79.2600), 0.0)
+            r.update(dest=(43.5930, -79.2600), over=[{"kind": "Bridge", "name": "MADE UP BRIDGE", "clear": 9.1, "clear_open": None, "opens": False, "some": False, "km": 1.4},
+                                                     {"kind": "Bridge", "name": "", "clear": 2.1, "clear_open": 41.1, "opens": True, "some": False, "km": 3.5},
+                                                     {"kind": "Power line", "name": "", "clear": 38.7, "clear_open": None, "opens": False, "some": False, "km": 6.0}])
+            app.route_n += 1
+            app.route_done(r, "", app.route_n)
+            app.list_btn.set_active(False)
+            app.select(43.5930, -79.2600)
+            app.map.set_center(43.60, -79.30, 12.5)
+        elif what == "rocks":                       # made-up ones beside a route
+            app.settings.update(draft_m=1.8, keel_m=1.2)
+            app.set_base("marine")
+            app.select(43.5930, -79.2600)
+            r, _err = app.water_route(self.pos, (43.5930, -79.2600), 0.0)
+            at = [tuple(p + (q - p) * t for p, q in zip(r["shape"][-2], r["shape"][-1])) for t in (0.35, 0.5, 0.62)]
+            r.update(dest=(43.5930, -79.2600), rocks=[({"rock": "Rock", "name": "", "what": "", "depth": d, "pts": [(la + 0.0004, lo)]}, m, km)
+                                                      for (la, lo), d, m, km in zip(at, (-0.5, 1.4, None), (18, 31, 40), (6.1, 7.4, 8.3))])
+            app.route_n += 1
+            app.route_done(r, "", app.route_n)
+            app.list_btn.set_active(False)
+            app.select(43.5930, -79.2600)
+            app.map.set_center(43.60, -79.30, 12.5)
         elif what == "shoal2":                      # what the card says when there is no way around one
             app.settings.update(draft_m=1.8, keel_m=1.2)
             app.set_base("marine")
@@ -1336,7 +1447,7 @@ class Tour:
                 app.kept_at = "test"
                 app.map.request_render()
 
-    def shot(self, kind, a, b, tries=5):
+    def shot(self, kind, a, b, tries=15):
         detail = f"{b:.2f}" if kind == "page" else f"{b[0]:.2f}_{b[1]:.2f}_z{b[2]}" if kind == "map" else ""
         name = f"{self.n:02d}-{kind}-{a}-{detail}"
         win, clock = self.app.win, self.app.win.get_frame_clock()

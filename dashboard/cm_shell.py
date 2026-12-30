@@ -43,7 +43,7 @@ SECTIONS = [  # name, word, icon, its tabs: (page, word). The pages are those of
 SECTION_OF = {page: s[0] for s in SECTIONS for page, _ in s[3] if page != "wxmap"}
 STRIP = 62              # as high as the bar at the bottom
 ALARM = 96
-WARNING = 64
+WARNING, WARNING_PHONE = 64, 92     # there it goes on in more lines: how far away it is stands at the end
 
 
 class Tape(Compass):
@@ -402,7 +402,7 @@ class ChartShell:
         css(ok, "ok")
         css(self.area_msg, "title")
         self.area_msg.set_ellipsize(3)
-        self.area_msg.set_wrap(False)
+        upright.by_shape(self.area_msg, lambda w: (w.set_wrap(upright.phone), w.set_lines(4 if upright.phone else -1)))
         self.area_banner = hbox(Gtk.Image(icon_name=sym("warning"), pixel_size=30, margin_start=20), self.area_msg, ok,
                                 spacing=14, cls="warning", visible=False)
         return self.area_banner
@@ -411,7 +411,7 @@ class ChartShell:
         """An alarm lies over the strip, a warning below it; the work area starts lower, so neither hides anything."""
         alarm = self.alarm_bar.get_visible()
         self.cm_bands.set_margin_top(0 if alarm else STRIP + 1)
-        self.cm_work.set_margin_top((ALARM - STRIP if alarm else 0) + (WARNING if self.area_banner.get_visible() else 0))
+        self.cm_work.set_margin_top((ALARM - STRIP if alarm else 0) + ((WARNING_PHONE if upright.phone else WARNING) if self.area_banner.get_visible() else 0))
         loud = bool(self.area_event and (self.area_event[0].get("loud") or self.area_event[0].get("parked")))
         (self.area_banner.add_css_class if loud else self.area_banner.remove_css_class)("loud")
         if alarm and not self.cm_flash:

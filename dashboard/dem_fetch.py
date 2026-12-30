@@ -26,7 +26,7 @@ def status(msg):
 
 def main():
     a = sys.argv[1:]
-    areas = [tuple(map(float, a[:4]))] if len(a) >= 4 else mapareas.added() + mapareas.own()
+    areas = [tuple(map(float, a[:4]))] if len(a) >= 4 else mapareas.added("elevation") + mapareas.own()
     z0, z1 = (int(a[4]), int(a[5])) if len(a) >= 6 else (5, 12)
     keys, seen = [], set()
     for s, w, n, e in areas:

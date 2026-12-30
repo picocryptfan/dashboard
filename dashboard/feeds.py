@@ -11,6 +11,7 @@ Local (offline) first; online sources fill in when there is internet.
 import json
 import os
 import queue
+import shutil
 import socket
 import subprocess
 import threading
@@ -71,15 +72,26 @@ class Online:
 # ------------------------------------------------------------------ online raster tiles
 CHS_WMS = ("https://egisp.dfo-mpo.gc.ca/arcgis/rest/services/chs/ENC_MaritimeChartService/MapServer/"
            "exts/MaritimeChartService/WMSServer")
+NOAA_WMS = "https://gis.charttools.noaa.gov/arcgis/rest/services/MCS/NOAAChartDisplay/MapServer/exts/MaritimeChartService/WMSServer"
+
+
+def _limits(shallow, safe, deep):
+    """Asks a chart server for a new colour at these depths (m)."""
+    return "&DISPLAY_PARAMS=" + urllib.parse.quote(json.dumps({"ECDISParameters": {"version": "10.6.2", "DynamicParameters": {"Parameter": [
+        {"name": k, "value": v} for k, v in (("ShallowContour", shallow), ("SafetyContour", safe), ("DeepContour", deep))]}}}, separators=(",", ":")))
+
+
 TILE_SOURCES = {
     "osm": {"url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png", "max_age": 30 * 86400, "maxz": 19},
     "seamark": {"url": "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png", "max_age": 30 * 86400, "maxz": 18},
     # Canadian Hydrographic Service ENC charts (Open Government Licence; not for navigation)
     "chs": {"wms": "0,1,2,3,4,5,6,7,8,9,10,11,12", "wms_url": CHS_WMS, "max_age": 90 * 86400, "maxz": 17},
-    # only the depth areas of the same charts, with a new colour at 2, 5 and 10 m, for boat routes (marine.py): the map's own change at 2 and 30 m
-    "chsdepth": {"wms": "2", "wms_url": CHS_WMS, "max_age": 365 * 86400, "maxz": 13, "more": "&DISPLAY_PARAMS=" + urllib.parse.quote(json.dumps(
-        {"ECDISParameters": {"version": "10.6.2", "DynamicParameters": {"Parameter": [
-            {"name": "ShallowContour", "value": 2}, {"name": "SafetyContour", "value": 5}, {"name": "DeepContour", "value": 10}]}}}, separators=(",", ":")))},
+    # only the depth areas of the same charts, with a new colour at 2, 5 and 10 m, for boat routes (marine.py): the map's own change at 2 and 30 m.
+    # From zoom 13 on the server is told 12 dots an inch: it thinks of a large picture then and takes the harbour charts, which it leaves out otherwise.
+    # (Farther out that is too much work for it.)
+    "depths": {"wms": "2", "wms_url": CHS_WMS, "max_age": 365 * 86400, "maxz": 13, "close": (13, "&DPI=12"), "more": _limits(2, 5, 10)},
+    # the same from the American charts, whose depth areas have limits at 1.8, 3.6 and 5.4 m, or at 2, 5 and 8 m
+    "depths_us": {"wms": "2", "wms_url": NOAA_WMS, "pace": False, "max_age": 365 * 86400, "maxz": 13, "close": (13, "&DPI=12"), "more": _limits(1.8, 3.6, 5.4)},
     "radar": {"wms": "RADAR_1KM_RRAI", "max_age": 300, "maxz": 12, "mem_only": True},
     "lightning": {"wms": "Lightning_2.5km_Density", "max_age": 300, "maxz": 12, "mem_only": True},
     **satellite.SOURCES,
@@ -94,6 +106,16 @@ def together(src):
     """So many tiles across (and down) come with one request."""
     conf = TILE_SOURCES[src]
     return conf.get("block", BLOCK if "wms" in conf else 1)
+
+
+GONE = ("chsdepth",)            # pictures that no version uses any more. Beta 10's depths: coarse charts taken for exact ones
+
+
+def forget_gone():
+    """Take away the saved pictures of sources that are gone. Only by their names: anything else in the folder may be the user's."""
+    if not store.READONLY:
+        for name in set(GONE) - set(TILE_SOURCES):
+            shutil.rmtree(f"{CACHE}/tiles/{name}", ignore_errors=True)
 
 
 class TileFetcher:
@@ -243,7 +265,9 @@ class TileFetcher:
         try:
             if "wms" in conf:
                 url = WMS.format(server=conf.get("wms_url", ECCC_WMS), layers=conf["wms"]) + conf.get("more", "")
-                tiles = bigtiles.get(url, [k[1:] for k in keys], timeout=timeout or (40 if notify else 90), urgent=notify)
+                if "close" in conf and keys[0][1] >= conf["close"][0]:
+                    url += conf["close"][1]
+                tiles = bigtiles.get(url, [k[1:] for k in keys], timeout=timeout or (40 if notify else 90), urgent=notify, pace=conf.get("pace", True))
                 files = {(src, *k): bigtiles.png(t) for k, t in tiles.items()}
             elif "picture" in conf:
                 tiles = bigtiles.get(conf["picture"], [k[1:] for k in keys], timeout=40, pace=False)

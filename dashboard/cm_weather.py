@@ -9,6 +9,7 @@ from datetime import datetime
 import cairo
 from gi.repository import Gtk
 
+import feeds
 import hazards
 import look
 import radio
@@ -482,8 +483,9 @@ class ChartWeather(CoastPage):
         afar = None if self.state.get("wx_place") else self.wx_from_afar(self.home())
         if afar:
             return "Not known here", f"The last look was at {at} for {afar[0]}, and there were none. What is in force where you are comes with internet."
-        if self.weather.age_h(d) >= 3:
-            return f"No warnings at {at}", "There was no internet since then. A newer one would not be shown here."
+        if self.weather.age_h(d) >= 1:              # it is asked every 20 minutes
+            why = "The weather service hasn't answered since then." if feeds.Online.ok() else "There was no internet since then."
+            return f"No warnings at {at}", why + " A newer one would not be shown here."
         return "No warnings here", self.none_in_force(d.get("source") or "Environment Canada")
 
     @staticmethod
