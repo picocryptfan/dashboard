@@ -111,7 +111,7 @@ ARROW = [(shape((0, -22), (9, 4), (0, -2), (-9, 4)), how, colour) for how, colou
 DOT = [(disc(18), Gdk.RGBA(0.1, 0.4, 1.0, 0.25)), (disc(8.5), WHITE), (disc(7), BLUE)]
 MARGIN = 256        # the map picture reaches this far past the screen (px), so there is map there when it moves
 SEA = {dark: Gdk.RGBA(*mapstyle.colours((dark, False, 1))["water"], 1) for dark in (False, True)}      # where there is no map yet
-
+STREAKS = {"fine": 0.030, "smooth": 0.046, "calm": 0.063}         # seconds between two pictures of the moving wind, as fine as the waterfalls (cx_water)
 
 
 class MapArea(Gtk.DrawingArea):
@@ -204,8 +204,8 @@ class MapArea(Gtk.DrawingArea):
 
     def _animate(self, _widget, clock):
         now = clock.get_frame_time() / 1e6
-        # rain and snow fall at the pace of the screen, that costs next to nothing; streaks need half of it
-        if now - self.moved_at >= (0.005 if self.weather.falling() else 0.030):
+        # rain and snow fall at the pace of the screen, that costs next to nothing; streaks need half of it, and a third on battery (they took 70 % of a core)
+        if now - self.moved_at >= (0.005 if self.weather.falling() else STREAKS[self.app.cx_water()]):
             dt = min(now - self.moved_at, 0.2)
             self.moved_at = now
             self.app.hurry()
@@ -1487,11 +1487,9 @@ class MapArea(Gtk.DrawingArea):
             s, w, n, e = app.highlight
             x0, y0 = v.to_px(n, w)
             x1, y1 = v.to_px(s, e)
-            cr.set_source_rgba(1.0, 0.6, 0.0, 0.22)
-            cr.rectangle(x0, y0, x1 - x0, y1 - y0)
-            cr.fill_preserve()
-            cr.set_source_rgba(1.0, 0.45, 0.0, 1)
-            cr.set_line_width(3)
+            cr.rectangle(x0, y0, x1 - x0, y1 - y0)          # only a line around it: what lies in the square stays as clear as before
+            cr.set_source_rgba(1.0, 0.55, 0.1, 0.9)
+            cr.set_line_width(1.6)
             cr.stroke()
         if app.selected and (card or app.route):
             x, y = v.to_px(*app.selected)
@@ -1499,12 +1497,19 @@ class MapArea(Gtk.DrawingArea):
                 cr.set_source_rgba(1.0, 0.45, 0.0, 0.9)
                 cr.set_line_width(3)
                 self.gc_line(cr, v, app.me, app.selected, 64)
-            cr.set_source_rgb(0.85, 0.1, 0.1)
-            cr.arc(x, y, 9, 0, 2 * math.pi)
-            cr.fill()
-            cr.set_source_rgb(1, 1, 1)
-            cr.arc(x, y, 3.5, 0, 2 * math.pi)
-            cr.fill()
+            if app.sel_kind == "chart":         # a ring around the sign: a dot would cover what was asked about
+                for wide, rgb in ((5, (1, 1, 1)), (2.6, (0.85, 0.1, 0.1))):
+                    cr.set_source_rgb(*rgb)
+                    cr.set_line_width(wide)
+                    cr.arc(x, y, 20, 0, 2 * math.pi)
+                    cr.stroke()
+            else:
+                cr.set_source_rgb(0.85, 0.1, 0.1)
+                cr.arc(x, y, 9, 0, 2 * math.pi)
+                cr.fill()
+                cr.set_source_rgb(1, 1, 1)
+                cr.arc(x, y, 3.5, 0, 2 * math.pi)
+                cr.fill()
         if app.me and app.state.get("base") == "marine" and app.speed and app.speed > 0.25 \
                 and app.course is not None:
             # course-over-ground predictor: where we'll be in 6 and 12 minutes

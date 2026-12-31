@@ -397,6 +397,7 @@ class ChartMap(HereMaps):
         P["trail"] = self.make_trail()
         P["rec"] = self.make_rec()
         P["here"] = self.make_here()
+        P["legend"] = self.make_legend()
         P["compass"] = Panel("Compass", inset(), close=lambda: self.cm_want("compass", False))
 
     def wire_panels(self):
@@ -683,7 +684,8 @@ class ChartMap(HereMaps):
         self.cm_goal_keys = Gtk.Box(homogeneous=True, spacing=8)
         self.cm_goal_keys.append(self.cm_last)
         self.cm_goal_keys.append(self.cm_new_goal)
-        body = vbox(self.info_title, self.make_photo(), self.cm_far_box, self.cm_ways_box, vbox(self.cm_add_stop, self.cm_goal_keys, spacing=8), self.cm_sells_box, wrap, self.info_body, self.cm_coords, spacing=12, margin_start=16, margin_end=14, margin_top=12, margin_bottom=12)
+        self.cm_sign, self.cm_sign_says = Gtk.Box(visible=False, valign=Gtk.Align.START), L("", "body", markup=True, visible=False)
+        body = vbox(hbox(self.cm_sign, self.info_title, spacing=10), self.cm_sign_says, self.make_photo(), self.cm_far_box, self.cm_ways_box, vbox(self.cm_add_stop, self.cm_goal_keys, spacing=8), self.cm_sells_box, wrap, self.info_body, self.cm_coords, spacing=12, margin_start=16, margin_end=14, margin_top=12, margin_bottom=12)
         here = key("Mark a danger here", lambda: self.hazard_btn.set_active(True), "warning", "")
         return Panel("Place", body, [here], close=self.close_card)
 
@@ -1080,6 +1082,7 @@ class ChartMap(HereMaps):
                 want.inside = vbox(*[take(w) for w in kids(want)], spacing=4, margin_start=12, margin_end=12, margin_top=6, margin_bottom=6)
             self.cm_ruler.append(want.inside)
         self.cm_ruler.set_visible(bool(want))
+        self.he_show_key()
         self.cm_show()
 
     def make_wx_ruler(self):
@@ -1273,6 +1276,8 @@ class ChartMap(HereMaps):
                 rows[-1] = (f"{rows[-1][0]}, {x}", rows[-1][1] + plain + 2)
             else:
                 rows.append((x, plain))
+        if self.sel_kind == "chart":                    # what it is comes first; the keys can wait
+            facts = []
         self.info_body.set_markup("\n".join(x for x, _ in rows))
         self.info_body.set_visible(bool(facts))
         self.cm_coords.set_text(f"{where}\n{fmt_dm(lat, lon)}\n{to_grid(lat, lon, 8)}")
@@ -1285,6 +1290,7 @@ class ChartMap(HereMaps):
 
     def update_info(self):
         super().update_info()
+        self.chart_sign()
         self.show_photo()
         if self.selected:
             self.place_facts()
@@ -1303,8 +1309,11 @@ class ChartMap(HereMaps):
         self.cm_coords.set_visible(not mine)        # the way there needs the room
         can = places.SELLS.get(self.sel_obj.get("type"), "") if self.sel_kind == "place" and isinstance(self.sel_obj, dict) else ""
         self.cm_sells_box.set_visible(bool(can) and not mine and not self.guiding)
-        self.aim_btn.set_visible(not can)               # room for the address
-        if can:
+        sign = self.sel_kind == "chart"
+        self.aim_btn.set_visible(not can and not sign)  # room for the address
+        for k in ("road", "trail"):
+            self.cm_ways[k].set_visible(not sign)
+        if can or sign:
             self.los_btn.set_visible(False)
         for c, b in self.cm_sells.items():
             b.set_visible(c in can)

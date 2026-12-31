@@ -248,13 +248,14 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
         t.set_custom_title(Gtk.Label(label=text, wrap=True, lines=6 if upright.phone else 2, ellipsize=3, xalign=0, max_width_chars=21 if upright.phone else 52, margin_top=6, margin_bottom=6))       # a long one goes on in a second line
         self.toasts.add_toast(t)
 
-    def offer(self, text, key, go):
+    def offer(self, text, key, go, seconds=30):
         """A message with a key on it, there for half a minute."""
         blackbox.note("offer", text=text)
-        t = Adw.Toast(title=GLib.markup_escape_text(text), timeout=30, button_label=key)
+        t = Adw.Toast(title=GLib.markup_escape_text(text), timeout=seconds, button_label=key)
         t.set_custom_title(Gtk.Label(label=text, wrap=True, lines=6 if upright.phone else 3, ellipsize=3, xalign=0, max_width_chars=21 if upright.phone else 52, margin_top=6, margin_bottom=6))
         t.connect("button-clicked", lambda _t: go())
         self.toasts.add_toast(t)
+        return t
 
     # ------------------------------------------------------------------ UI
     def do_activate(self):

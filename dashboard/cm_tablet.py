@@ -513,7 +513,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         no_wifi = toggle_group([("on", "Stays on"), ("off", "Off")], "off" if self.state.get("saver_wifi") else "on", lambda k: k and self.set_state("saver_wifi", k == "off"))
         glide = Gtk.Switch(active=self.state.get("smooth", True))
         glide.connect("notify::active", lambda s, _p: self.set_state("smooth", s.get_active()))
-        falls = toggle_group([("auto", "By itself"), ("calm", "Calm"), ("smooth", "Smooth"), ("fine", "Finest")], self.state.get("waterfall", "auto"), lambda k: k and self.set_state("waterfall", k))
+        falls = toggle_group([("auto", "Auto"), ("calm", "Calm"), ("smooth", "Smooth"), ("fine", "Finest")], self.state.get("waterfall", "auto"), lambda k: k and self.set_state("waterfall", k))
         kb = Gtk.Switch(active=self.settings.get("auto_keyboard", True))
         kb.connect("notify::active", lambda s, _p: self.keep_setting("auto_keyboard", s.get_active()))
         light = Gtk.Switch(active=self.settings.get("auto_light", True))
@@ -521,7 +521,7 @@ class ChartTablet(RegionsPage, SetUp, UpdatePage):
         return [L("Look and power", "title"), setting("Day and night", "For the map and for the dashboard. Night keeps it dark all day.", colours),
                 setting("Wi-Fi in long trip mode", "Off saves power, but there is no internet until that mode ends", no_wifi),
                 setting("Smooth movement", "The map glides along while it follows you; off saves a little power", glide),
-                setting("Waterfall", "By itself: smooth on battery, finest on outside power. Long trip mode keeps it calm.", falls),
+                setting("Waterfall and wind", "Auto: smooth on battery, finest on outside power. Long trip mode keeps it calm.", falls),
                 setting("Topographic map", "Drawn on the device, or the official paper sheets", topo), *([setting("Keyboard", "Opens by itself when you touch a text field", kb)] if tabkeys() else []),
                 *([setting("Brightness follows the light", "Set another one and it remembers that for such light", light)] if plasma() else [])]
 

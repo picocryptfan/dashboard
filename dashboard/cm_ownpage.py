@@ -12,7 +12,7 @@ import connectors
 import look
 import smallwin
 import units
-from ui import L, button, hbox, let_go_with_window, vbox
+from ui import L, button, hbox, keyboard_up, let_go_with_window, vbox
 
 COLOURS = {"day": {"sheet": "#F4F6F6", "field": "#FFFFFF", "ink": "#0E1518", "ink2": "#3C484E", "rule": "#B4BDC1", "fill": "#0E1518", "on-fill": "#FFFFFF", "live": "#00693A",
                    "caution-ink": "#7A4B00", "alarm-ink": "#C1001F"},
@@ -20,6 +20,25 @@ COLOURS = {"day": {"sheet": "#F4F6F6", "field": "#FFFFFF", "ink": "#0E1518", "in
                      "caution-ink": "#F0AA1E", "alarm-ink": "#FF7A7F"}}         # those of chart.css: tests/test_ownpage.py compares them
 KEPT = os.path.expanduser("~/.local/share/radio-pages")          # what the pages keep, each in a folder of its own
 HELD = 250                                                      # a finger that stays is told so often, out of the drawing loop
+SPACE_OFFERED = False                                          # no page of a radio takes it yet (radioPage.ontalk): until then nobody is offered a switch that does nothing
+SPACE_MS = 250                                                  # so long the space bar is held before it counts: a tap does nothing
+WORLD = "dashboard"                                             # our own script runs beside the page's, where these can't reach it
+# Whether a space is typed or talks is decided here, at the very key: asked later, the first space after a tap into a text box would be lost. What can't be looked
+# into (a frame) counts as a text box. A space that may talk never reaches the page: a button touched last would take it as a tap.
+# When another window took the lift of the key, WebKit calls the next real press a repeat. It counts as a new one when no space came for 0.7 seconds, nor the
+# window just now: a key that is simply still held says so many times a second, and must not begin to talk again.
+SPACE = """(()=>{const no=/^(button|checkbox|radio|range|submit|reset|file|image|color)$/;let on=false,mine=false,held=false,last=0;
+const typing=()=>{let a=document.activeElement;while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;
+return !!a&&(a.isContentEditable||/^(TEXTAREA|SELECT|IFRAME)$/.test(a.tagName)||a.tagName==='INPUT'&&!no.test(a.type))};
+const say=w=>webkit.messageHandlers.space.postMessage(w);
+window.spaceTalks=v=>{on=v};
+addEventListener('keydown',e=>{if(!e.isTrusted||e.code!=='Space')return;
+const t=performance.now(),again=e.repeat&&(held||t-last<700);last=t;if(!again){held=true;mine=on&&!typing()&&document.documentElement.hasAttribute('data-ontalk')}
+if(mine){e.preventDefault();e.stopImmediatePropagation();if(!again)say('held')}},true);
+addEventListener('keypress',e=>{if(mine&&e.isTrusted&&e.key===' '){e.preventDefault();e.stopImmediatePropagation()}},true);
+addEventListener('blur',()=>{held=false});addEventListener('focus',()=>{last=performance.now()});
+addEventListener('keyup',e=>{if(!e.isTrusted||e.code!=='Space')return;held=false;if(!mine)return;mine=false;e.preventDefault();e.stopImmediatePropagation();say('over')},true);
+addEventListener('focusin',()=>{if(mine&&typing())say('typing')},true)})();"""
 
 
 def web():
@@ -61,17 +80,22 @@ def plain(dpi):
     return min(3, max(0.25, 96 * 1024 / dpi)) if dpi > 0 else 1
 
 
-BRIDGE = "window.radioPage={files:true,send:d=>webkit.messageHandlers.radio.postMessage(JSON.stringify({d:d===undefined?null:d})),onmessage:null,onback:null};"
+BRIDGE = ("window.radioPage={files:true,send:d=>webkit.messageHandlers.radio.postMessage(JSON.stringify({d:d===undefined?null:d})),onmessage:null,onback:null};"
+          # a page that sets "ontalk" lets the space bar hold its talk key; our script beside it sees that by the mark
+          "(()=>{let f=null;Object.defineProperty(radioPage,'ontalk',{enumerable:true,get:()=>f,"
+          "set:v=>{f=typeof v==='function'?v:null;document.documentElement.toggleAttribute('data-ontalk',!!f)}})})();")
 
 
 class OwnPage(Gtk.Box):
-    def __init__(self, app, radio):
+    def __init__(self, app, radio, space=lambda: False):
+        """space(): whether the space bar may hold the talk key of this radio's page."""
         super().__init__(orientation=Gtk.Orientation.VERTICAL, vexpand=True, hexpand=True)
         self.app, self.radio, self.host = app, radio, re.sub(r"[^a-z0-9-]", "-", radio.found.key.lower()) or "radio"
         self.view, self.press, self.down, self.beat, self.said, self.which = None, 0, False, 0, 0, None
+        self.may, self.space, self.wait = space, 0, 0           # space: since when the space bar is down; wait: not long enough yet
         self.connect("map", lambda *_: self.shown(True))
         self.connect("unmap", lambda *_: self.shown(False))
-        let_go_with_window(self, lambda: self.finger(False))
+        let_go_with_window(self, self.all_up)
 
     # ------------------------------------------------------------------ to and from the connector
     def tell(self, **m):
@@ -82,7 +106,8 @@ class OwnPage(Gtk.Box):
         if on and self.view is None:
             self.open()
         if not on:
-            self.finger(False)
+            self.all_up()
+        self.space_tell()
         self.tell(shown=on)
 
     def touched(self, kind, which, e=None):
@@ -109,11 +134,71 @@ class OwnPage(Gtk.Box):
             self.remove_tick_callback(self.beat)
             self.beat = 0
         self.tell(press=self.press, down=down)
+        if not down and self.which == "space":
+            self.which = None
+            self.run("radioPage.ontalk&&radioPage.ontalk(false)")
+
+    # ------------------------------------------------------------------ the space bar as a finger on the page's talk key
+    def key_down(self, key):
+        """The page gets every key; our script in it says when a space isn't one that is typed. A real key has to be down as well."""
+        if key in (Gdk.KEY_Escape, Gdk.KEY_Back):
+            return self.back()
+        if key == Gdk.KEY_space and not self.space:                 # held down, a key says it again and again
+            self.space = connectors.now()
+        return False
+
+    def says_space(self, _manager, value):
+        if value.to_string() != "held":
+            self.space_up()
+        elif self.space and not self.wait and self.space_talks():
+            self.wait = GLib.timeout_add(max(1, int(SPACE_MS - 1000 * (connectors.now() - self.space))), self.space_held)
+
+    def space_talks(self):
+        return self.may() and not self.down and not self.radio.out and not keyboard_up()
+
+    def space_held(self):
+        """The connector is told first, then the page. A page that doesn't take it ends it."""
+        self.wait = 0
+        if self.space and self.view and self.space_talks():
+            self.which = "space"
+            self.finger(True)
+            n = self.press
+
+            def took(view, res):
+                try:
+                    yes = view.evaluate_javascript_finish(res).to_boolean()
+                except GLib.Error:
+                    yes = False
+                if not yes and self.which == "space" and self.press == n:
+                    self.finger(False)
+            self.view.evaluate_javascript("!!(radioPage.ontalk&&radioPage.ontalk(true)===true)", -1, None, None, None, took)
+        return False
+
+    def space_up(self):
+        self.space = 0
+        if self.wait:
+            GLib.source_remove(self.wait)
+            self.wait = 0
+        if self.which == "space":
+            self.finger(False)
+
+    def space_tell(self):
+        """Our script in the page is told whether the switch for it is on: without it a space is an ordinary key."""
+        if self.view:
+            self.view.evaluate_javascript(f"window.spaceTalks&&spaceTalks({json.dumps(bool(self.may()))})", -1, WORLD, None, None, None)
+
+    def all_up(self):
+        """The page or its window is gone: the lift of the key or the finger may never arrive."""
+        self.space_up()
+        self.finger(False)
 
     def still(self, *_):
         """While the finger stays: a dashboard that stands still says nothing, and what the page sends ends by itself."""
         t = connectors.now()
         if t - self.said >= HELD / 1000 and not self.radio.out:
+            if self.which == "space" and keyboard_up():             # it came up meanwhile
+                self.finger(False)
+                return True
             self.said = t
             self.tell(press=self.press, down=True)
         return True
@@ -196,6 +281,9 @@ class OwnPage(Gtk.Box):
         man = W.UserContentManager()
         man.register_script_message_handler("radio", None)
         man.connect("script-message-received::radio", self.from_page)
+        man.register_script_message_handler("space", WORLD)
+        man.connect("script-message-received::space", self.says_space)
+        man.add_script(W.UserScript.new_for_world(SPACE, W.UserContentInjectedFrames.TOP_FRAME, W.UserScriptInjectionTime.START, WORLD, [f"radio-page://{self.host}/*"], None))
         man.add_script(W.UserScript.new(BRIDGE + dress(), W.UserContentInjectedFrames.TOP_FRAME, W.UserScriptInjectionTime.START, [f"radio-page://{self.host}/*"], None))
         v = self.view = W.WebView(web_context=ctx, network_session=net, user_content_manager=man, vexpand=True, hexpand=True)
         v.set_zoom_level(plain(Gtk.Settings.get_default().props.gtk_xft_dpi))
@@ -210,13 +298,17 @@ class OwnPage(Gtk.Box):
         v.connect("run-file-chooser", lambda _v, r: self.pick(r))
         v.connect("context-menu", lambda *_: True)
         v.connect("web-process-terminated", lambda *_: (self.radio.page_over(), self.gone()))
-        v.connect("load-changed", lambda _v, e: self.radio.page_over() if e == W.LoadEvent.COMMITTED else None)       # not at STARTED: a file that is saved begins like that too
+        v.connect("load-changed", lambda _v, e: (self.space_up(), self.radio.page_over(), self.space_tell()) if e == W.LoadEvent.COMMITTED else None)       # not at STARTED: a file that is saved begins like that too
         g = self.touch = Gtk.EventControllerLegacy(propagation_phase=Gtk.PropagationPhase.CAPTURE)         # a gesture ends as soon as the web view claims the touch
         g.connect("event", lambda g, _e: (e := g.get_current_event()) and self.touched(e.get_event_type(), e.get_event_sequence(), e) or False)     # _e is None in this binding
         v.add_controller(g)
         k = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
-        k.connect("key-pressed", lambda _k, key, *_: key in (Gdk.KEY_Escape, Gdk.KEY_Back) and self.back())
+        k.connect("key-pressed", lambda _k, key, *_: self.key_down(key))
+        k.connect("key-released", lambda _k, key, *_: self.space_up() if key == Gdk.KEY_space and self.space else None)
         v.add_controller(k)
+        f = Gtk.EventControllerFocus()
+        f.connect("leave", lambda *_: self.space_up() if self.space else None)
+        v.add_controller(f)
         store = W.UserContentFilterStore.new(os.path.join(keep, "filters"))
 
         def ready(st, res):
@@ -231,7 +323,7 @@ class OwnPage(Gtk.Box):
         self.append(v)
 
     def gone(self, why="The radio's page has stopped."):
-        self.finger(False)
+        self.all_up()
         self.view = None
         self.say(why, button("Open it again", self.open, "key main"))
 

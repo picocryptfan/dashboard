@@ -8,6 +8,7 @@ import subprocess
 
 import chart_fetch
 import feeds
+import map_around
 import mapareas
 import packs
 import page_downloads
@@ -132,6 +133,14 @@ def words(all_, base):
     return " · ".join(out)
 
 
+def on_a_phone():
+    """Whether the internet comes from a phone's hotspot now, so that a download costs the phone's data."""
+    try:
+        return map_around.metered()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def get(name, kinds, view=None):
     """Start these downloads. -> what to tell the person."""
     r = regions.region(name)
@@ -142,6 +151,8 @@ def get(name, kinds, view=None):
         if shutil.disk_usage(page_downloads.HOME).free < size * 1.2 + 2e9:
             return "The disk is nearly full: there is no room for these"
         mapareas.add(boxes, by_area)
+        if on_a_phone():
+            mapareas.allow_phone()              # the person was told so before the touch (cm_here.py)
         subprocess.run(["systemctl", "--user", "restart", "--no-block", *(SERVICE[k] for k in by_area)], capture_output=True, timeout=30)
     rest = [["get", name, k] for k in kinds if k not in by_area]
     if rest:

@@ -65,11 +65,11 @@ def _bounds(x0, y0, x1, y1):
     return _lat(y1 + 1), x0 / (1 << Z) * 360 - 180, _lat(y0), (x1 + 1) / (1 << Z) * 360 - 180
 
 
-def ask(s, w, n, e, timeout=30, urgent=True, who="CA"):
-    """What the layer "Seabed, obstructions, pipelines" of all charts has in this box. Raises OSError without a proper answer."""
-    size = round((e - w) * 111_320 * math.cos(math.radians((s + n) / 2))), round((n - s) * 110_570)         # 1 m a dot
+def ask(s, w, n, e, timeout=30, urgent=True, who="CA", layers="3", px=1.0):
+    """What some layers of all charts have in this box; 3 is "Seabed, obstructions, pipelines". px: metres a dot. Raises OSError without a proper answer."""
+    size = max(1, round((e - w) * 111_320 * math.cos(math.radians((s + n) / 2)) / px)), max(1, round((n - s) * 110_570 / px))
     q = {"f": "json", "geometry": json.dumps({"xmin": w, "ymin": s, "xmax": e, "ymax": n}), "geometryType": "esriGeometryEnvelope", "sr": 4326,
-         "layers": "all:3", "tolerance": 1, "mapExtent": f"{w},{s},{e},{n}", "imageDisplay": f"{size[0]},{size[1]},96", "returnGeometry": "true"}
+         "layers": f"all:{layers}", "tolerance": 1, "mapExtent": f"{w},{s},{e},{n}", "imageDisplay": f"{size[0]},{size[1]},96", "returnGeometry": "true"}
     if who == "CA":
         govpace.turn(urgent)
     try:
@@ -190,10 +190,13 @@ def saved(keys, now=None, who="CA"):
         return set()
 
 
-def fetch(keys, timeout=30, urgent=True, who="CA"):
-    """Everything in the smallest block of tiles that has all of these. Raises OSError."""
+def fetch(keys, timeout=30, urgent=True, who="CA", marks=False):
+    """Everything in the smallest block of tiles that has all of these. marks: the buoys and lights too, in the same question (seamarks.py). Raises OSError."""
     x0, x1, y0, y1 = min(k[0] for k in keys), max(k[0] for k in keys), min(k[1] for k in keys), max(k[1] for k in keys)
-    got = ask(*_bounds(x0, y0, x1, y1), timeout, urgent, who)
+    got = ask(*_bounds(x0, y0, x1, y1), timeout, urgent, who, "3,6" if marks else "3")
+    if marks:
+        import seamarks
+        seamarks.keep(got, x0, y0, x1, y1, who)
     rows = []
     for r in once([r for r in map(read, got) if r]):
         la, lo = [p[0] for p in r["pts"]], [p[1] for p in r["pts"]]

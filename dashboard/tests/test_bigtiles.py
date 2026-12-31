@@ -105,6 +105,9 @@ def is_tile(png, z, x, y, few):
         and (a[..., 3] == 255).mean() > 0.9
 
 
+chart_fetch.over_a_phone = lambda: False       # whatever network this computer is on just now (test_newcomer.py asks about it)
+
+
 def test_every_tile_is_in_its_place():
     keys = [(12, 1322 + i, 1450 + j) for i in range(5) for j in range(3)]
     for few in (True, False):
@@ -178,7 +181,7 @@ def test_chart_download_makes_smaller_pictures_when_one_fails():
     old = chart_fetch.plan_area, chart_fetch.status, chart_fetch.time
     said = []
     chart_fetch.plan_area, chart_fetch.status = lambda *a: keys, said.append
-    chart_fetch.time = type("T", (), {"sleep": staticmethod(lambda s: None), "time": staticmethod(time.time)})
+    chart_fetch.time = type("T", (), {"sleep": staticmethod(lambda s: None), "time": staticmethod(time.time), "monotonic": staticmethod(time.monotonic)})
     try:
         chart_fetch.fetch_area(0, 0, 0, 0, 12, 12)
     finally:

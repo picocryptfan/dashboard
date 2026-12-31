@@ -6,6 +6,7 @@ skips tiles that are entirely land, and waits out server outages.
 usage: chart_fetch.py [S W N E] [ZMIN ZMAX]   (default: the provinces that were chosen, z6-13)
 """
 import os
+import subprocess
 import sys
 import time
 from collections import deque
@@ -27,6 +28,7 @@ import regions  # noqa: E402
 import overhead  # noqa: E402
 import rocks  # noqa: E402
 import sealanes  # noqa: E402
+import seamarks  # noqa: E402
 import store  # noqa: E402
 from geo import tile_x, tile_y  # noqa: E402
 
@@ -199,15 +201,15 @@ def fetch_tiles(keys, label="", src="chs"):
 
 
 def fetch_rocks(keys, label, who="CA"):
-    """The single rocks and wrecks for boat routes (rocks.py)."""
+    """The single rocks and wrecks for boat routes (rocks.py), and the buoys and lights for the finger that asks what they are (seamarks.py)."""
     def one(part):
         try:
-            rocks.fetch([k[1:] for k in part], 90, urgent=False, who=who)
+            rocks.fetch([k[1:] for k in part], 90, urgent=False, who=who, marks=True)
             return True
         except OSError:
             return False
     if keys:
-        have = rocks.saved([k[1:] for k in keys], who=who)
+        have = rocks.saved([k[1:] for k in keys], who=who) & seamarks.saved([k[1:] for k in keys], who=who)
         fetch_blocks(bigtiles.blocks([k for k in keys if k[1:] not in have], rocks.MOST), one, feeds.TileFetcher(lambda k: None), label, len(keys), len(have), who)
 
 
@@ -227,6 +229,20 @@ def fetch_overhead(keys, close, label, who="CA"):
         fetch_blocks(bigtiles.blocks([(z, *k) for k in want if k not in have], across), one, feeds.TileFetcher(lambda k: None), label, len(want), len(have), who)
 
 
+_net = [-1e9, False]
+
+
+def over_a_phone():
+    """Whether the internet comes from a phone's hotspot now, and that wasn't allowed. The network can change while this runs for hours; so it is looked at twice a minute."""
+    if time.monotonic() - _net[0] > 30:
+        import map_around
+        try:
+            _net[:] = time.monotonic(), map_around.network() == "paid" and not mapareas.phone_allowed()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            _net[:] = time.monotonic(), False
+    return _net[1]
+
+
 def fetch_blocks(parts, one, fetcher, label, total, got, who="CA"):
     """one(part) fetches one of these groups of tiles and says whether it came. Goes on until all have been tried."""
     todo, skipped = deque(parts), 0
@@ -234,6 +250,10 @@ def fetch_blocks(parts, one, fetcher, label, total, got, who="CA"):
     while todo:
         if not feeds.Online.ok():
             status(f"Waiting for internet… {got:,}/{total:,} saved")
+            time.sleep(60)
+            continue
+        if who == "CA" and over_a_phone():              # their servers keep count by address: a phone would also be a way round a pause they gave us
+            status(f"Waiting for a Wi-Fi that isn't a phone's hotspot. {got:,}/{total:,} saved")
             time.sleep(60)
             continue
         part = todo[0]

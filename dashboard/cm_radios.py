@@ -11,13 +11,14 @@ from cm_radio import block, sheet, take
 from ui import L, button, clear, hbox, keyboard_on_focus, toggle_group, vbox
 from upright import Columns, SideList, soft, widths
 
-STEPS = [("short", "In short"), ("have", "Radios and antennas"), ("connect", "Connect a radio"), ("who", "Who does what"), ("rounds", "Rounds"), ("tips", "Suggestions")]
+STEPS = [("short", "In short"), ("have", "Antennas"), ("connect", "Connect"), ("who", "Who does what"), ("rounds", "Rounds"), ("visits", "Scheduled frequencies"), ("tips", "Suggestions")]
 SAYS = {
     "short": "What happens with the radios that are connected now, the way everything is set.",
     "have": "Tell the dashboard what the antenna on each radio is made for. A radio is never sent where its antenna is deaf.",
     "connect": "A small program of its own brings a radio to the dashboard: any kind, from anybody. None starts before you connect it here.",
     "who": "With one radio, that one does everything it can. With several, you decide. Auto takes the best one that is plugged in.",
-    "rounds": "A receiver can rest on one thing and look at others every so often, so the map stays fresh. When you use it yourself, the rounds wait. A transceiver is never sent around.",
+    "rounds": "A receiver can rest on one thing and look at others every so often, so the map stays fresh. When you use it yourself, the rounds wait. A transceiver takes no part: for that there are Scheduled frequencies.",
+    "visits": "A connected radio can leave its frequency for some minutes, fetch the weather, and come back. It says so before, and you can cancel. It never sends.",
     "tips": "What only the transceiver can hear, the dashboard can suggest at the right time. The transceiver stays where you put it, unless you allow more here."}
 
 
@@ -35,8 +36,8 @@ def together(words):
     return ", ".join(words[:-1]) + " and " + words[-1] if len(words) > 1 else "".join(words)
 
 
-def in_short(settings, there, sea):
-    """[(title, sentence)]: what happens with these settings and the radios that are connected now."""
+def in_short(settings, there, sea, visits=()):
+    """[(title, sentence)]: what happens with these settings and the radios that are connected now. visits: sentences of visits.short()."""
     if not there:
         return [("No radio is connected", "Plug one in, and it says here what it will do. You can set everything up already.")]
     others, does = settings.get("radio_others", True), {r: [] for r in there}
@@ -74,6 +75,7 @@ def in_short(settings, there, sea):
         out[i] = out[i][0], out[i][1] + " It stays where you put it" + (
             "." if not t.get("on", True) else "; when nobody used it for ten minutes, it may visit what is due by itself, and come back." if t.get("auto")
             else "; what is worth a visit, the dashboard only suggests.")
+    out += [("Scheduled frequencies", v) for v in visits]
     out.append(("Sending", "None of this ever makes a radio send. Only your finger does."))
     return out
 
@@ -96,6 +98,8 @@ class RadiosPage:
         for w in (now, self.rounds_hops_box):
             w.set_hexpand(True)
         self.ra_steps.add_named(Columns(now, self.rounds_hops_box, spacing=48, homogeneous=True), "rounds")
+        self.ra_visits = vbox()
+        self.ra_steps.add_named(self.ra_visits, "visits")
         self.ra_steps.add_named(self.ra_tips(), "tips")
         self.ra_pick = toggle_group(STEPS, None, self.ra_show)
         self.ra_say = L("", "body", hexpand=True)
@@ -128,7 +132,7 @@ class RadiosPage:
         step, there = self.ra_steps.get_visible_child_name(), self.radios_there(usb)
         if step == "short":
             clear(self.ra_words)
-            for title, words in in_short(self.settings, there, self.state.get("base") == "marine"):
+            for title, words in in_short(self.settings, there, self.state.get("base") == "marine", self.vs_short()):
                 self.ra_words.append(vbox(L(title, "head", wrap=False), L(words, "body"), spacing=2))
         elif step == "have":
             for r, l in self.ra_states.items():
@@ -136,6 +140,8 @@ class RadiosPage:
                 l.set_text(("Connected" if r in there else "Not connected") + (f". Hears {hearing(radios.reach(self.settings, r, own))}" if own or r in radios.OWN or r in there else ""))
         elif step == "tips":
             self.ra_fill_tips(there)
+        elif step == "visits":
+            self.vs_fill()
         elif step == "connect" and usb is None:
             self.ra_fill_connect()
 

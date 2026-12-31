@@ -119,6 +119,11 @@ def test_nobody_there():
     assert info is None and status["text"] == "It can't go there." and r.state["hz"] == 146_520_000
 
 
+def test_back_although_the_last_channel_was_refused():
+    r, _f, _info, _status = go({"21B": "noise", "23B": "good"}, refuses=("23B",))
+    assert r.tuned[-1] == (146_520_000, "USB") and r.state["hz"] == 146_520_000, r.tuned
+
+
 def test_lost_sound_is_marked():
     def lose(r, _f):
         r.lose = True

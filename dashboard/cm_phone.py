@@ -30,7 +30,8 @@ class PhoneFrame:
 
     def ph_tabs(self):
         here = self.cm_section_of.get(self.stack.get_visible_child_name() or "map", "map")
-        return [b for b in kids(self.cm_tabs) if self.cm_tab_of.get(b) == here]
+        page = self.stack.get_visible_child_name() or "map"
+        return [b for b in kids(self.cm_tabs) if self.cm_tab_of.get(b) == here and self.cm_tab_there(b, page)]
 
     def ph_word(self, b):
         """What stands on a tab."""
@@ -44,7 +45,7 @@ class PhoneFrame:
     def ph_fill(self):
         for w in list(kids(self.ph_list)):
             self.ph_list.remove(w)
-        now = self.nav_btns.get(self.stack.get_visible_child_name())
+        now = self.cm_tab_now(self.stack.get_visible_child_name())
         for tab in self.ph_tabs():
             b = Gtk.Button(child=L(self.ph_word(tab), "head", wrap=False), css_classes=["on"] if tab is now else [])
             b.connect("clicked", lambda _b, tab=tab: (self.ph_pop.popdown(), tab.emit("clicked")))
@@ -61,7 +62,7 @@ class PhoneFrame:
             return
         self.cm_tabs.set_visible(False)
         self.cm_tabs_below.set_visible(False)
-        self.ph_name.set_text(self.ph_word(self.nav_btns[page]) if page in self.nav_btns else "")
+        self.ph_name.set_text(self.ph_word(self.cm_tab_now(page)) if page in self.nav_btns else "")
         if hasattr(self, "ph_scroll"):
             self.ph_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.NEVER if here == "map" else Gtk.PolicyType.AUTOMATIC)      # the map wants the finger for itself
             self.ph_scroll.set_kinetic_scrolling(here != "map")

@@ -914,7 +914,7 @@ class MapPage:
             self.highlight = from_grid(other[:6])
         elif kind in lastheard.FRESH:
             pos = lastheard.place(kind, obj)[:2]
-        elif kind in ("tide", "place", "muf", "wpt", "mesh", "sat", "sonde", "report", "vhf", "data"):
+        elif kind in ("tide", "place", "muf", "wpt", "mesh", "sat", "sonde", "report", "vhf", "data", "chart"):
             pos = (obj["lat"], obj["lon"])
         elif kind == "pota":
             pos = (obj["latitude"], obj["longitude"])
@@ -1048,6 +1048,8 @@ class MapPage:
             title, lines = page_vhf.card_lines(o)
         elif k == "data":
             title, lines = self.data_card(o)
+        elif k == "chart":
+            title, lines = self.chart_words(o)
         elif k == "hazard":
             title, lines = self.hazard_card(o)
         elif k == "sat":

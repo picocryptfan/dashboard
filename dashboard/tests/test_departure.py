@@ -93,9 +93,12 @@ def test_words():
 
 def test_quick():
     f = forecast(lambda h, la, lo: 15, lambda h, la, lo: 1.0)
-    t = time.perf_counter()
-    departure.advise(f, WAY, 6, NOW)
-    assert time.perf_counter() - t < 0.4, "it is worked out while the card opens"
+    took = []
+    for _ in range(3):                          # the best of three: something else may be at work on the device just then
+        t = time.perf_counter()
+        departure.advise(f, WAY, 6, NOW)
+        took.append(time.perf_counter() - t)
+    assert min(took) < 0.4, f"it is worked out while the card opens: {took}"
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 isn't there. The held key, the red Stop in the strip, and the list from which connectors are connected. The runner is connectors.py."""
 import base64
 import collections
+import fcntl
 import functools
 import json
 import os
@@ -30,7 +31,8 @@ import units
 import upright
 from cm_map import kids
 from cm_radio import MODES, Falls, Head, Meter, channel, fitted, known, mark_word, mhz_text, slider, use
-from cm_ownpage import OwnPage
+from cm_ownpage import SPACE_OFFERED, OwnPage, web
+from cm_sheet import Sheet
 from connectors import number, words
 from geo import km_apart
 from icons import sym
@@ -82,6 +84,14 @@ def heard_words(m):
 
 
 FAST = 540                      # rows of the past when they come fast
+
+
+def depth(dt, now):
+    """How many rows the picture of the past holds when one comes every dt seconds: about half a minute. now: how many it holds; near the edge it stays as it is."""
+    if dt <= (0.12 if now == FAST else 0.09):
+        return FAST
+    want = max(40, min(200, round(30 / dt / 20) * 20))
+    return now if now != FAST and abs(30 / dt - now) < 16 else want
 WATER = {"calm": (6, 100), "smooth": (18, 66), "fine": (30, 40)}       # the waterfall: lines a second, and milliseconds between two looks at what is new
 
 
@@ -114,15 +124,17 @@ class Stream(Falls):
                 self.lo, self.hi = lo, lo + span
             self.rows = [*self.rows[-FAST - 9:], row]
             self.clock.came()
-            self.deep = 200 if self.clock.dt > (0.12 if self.deep == FAST else 0.09) else FAST      # about half a minute in either case
+            self.deep = depth(self.clock.dt, self.deep)
         self.fresh = True
 
 
 class RadioSound:
-    """The radio's sound on this device. What can't be played at once is dropped: it has to stay live."""
+    """The radio's sound on this device. It is held a little before it is heard, so that a busy moment (the colours change for the night,
+    a page is drawn) makes no gap. What comes in too fast after a pause is dropped: it has to stay live."""
+    AHEAD = 400                                 # ms held
 
     def __init__(self):
-        self.volume, self.parts, self.rate, self.proc = 0.7, queue.Queue(12), 0, None
+        self.volume, self.parts, self.rate, self.proc = 0.7, queue.Queue(40), 0, None
 
     def play(self, m):
         rate, data = number(m.get("rate"), 8000, 192000), base64.b64decode(m["data"])
@@ -135,39 +147,52 @@ class RadioSound:
                 pass
         self.parts.put((int(rate), data))
         if self.proc is None:
-            self.proc = threading.Thread(target=self.run, daemon=True)
+            self.proc = threading.Thread(target=self.run, args=(self.parts,), daemon=True)
             self.proc.start()
 
-    def run(self):
+    def player(self, rate):
+        """A program of its own: it goes on by itself while this one is busy."""
+        out = subprocess.Popen(["pacat", "--playback", "--raw", "--format=s16le", "--channels=1", f"--rate={rate}", f"--latency-msec={self.AHEAD}", "--client-name=Dashboard"],
+                               stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+        try:
+            fcntl.fcntl(out.stdin, fcntl.F_SETPIPE_SZ, max(4096, rate // 4))     # an eighth of a second more at the most: a longer pipe would only make it late
+        except OSError:
+            pass
+        return out
+
+    def run(self, parts):
         out, rate = None, 0
-        while (part := self.parts.get()) is not None:
+        while (part := parts.get()) is not None:
             try:
                 if part[0] != rate or out is None:
-                    if out:
-                        out.stdin.close()
+                    self.shut(out)
                     rate = part[0]
-                    out = subprocess.Popen(["pacat", "--playback", "--raw", "--format=s16le", "--channels=1", f"--rate={rate}", "--latency-msec=120", "--client-name=Dashboard"],
-                                           stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                    out = self.player(rate)
                 out.stdin.write((np.frombuffer(part[1], "<i2") * self.volume).astype("<i2").tobytes())
-                out.stdin.flush()
             except OSError:
+                self.shut(out)
                 out = None
+        self.shut(out)
+
+    @staticmethod
+    def shut(out):
+        """At once: what is still held isn't played to the end."""
         if out:
-            try:
-                out.stdin.close()
-            except OSError:
-                pass
+            out.kill()
+            out.wait()
+            out.stdin.close()
 
     def end(self):
         if self.proc:
-            self.proc = None
-            while True:
-                try:
-                    self.parts.put_nowait(None)
-                    break
-                except queue.Full:
-                    self.parts.get()
-            self.parts = queue.Queue(12)
+            self.proc, old, self.parts = None, self.parts, queue.Queue(40)
+            with old.mutex:                     # what waits isn't played any more
+                old.queue.clear()
+            old.put(None)
+
+
+def no_sound(seconds):
+    """What the page says when it listens and nothing comes: otherwise a line that stands still sounds like an empty band."""
+    return "" if seconds < 2 else f"No sound for {seconds:.0f} s" if seconds < 60 else f"No sound for {seconds // 60:.0f} min"
 
 
 def sends_elsewhere(state):
@@ -253,9 +278,10 @@ class RadioPage(Gtk.Stack):
     def __init__(self, app, key, radio):
         super().__init__(vexpand=True, hexpand=True)
         self.app, self.key, self.radio, self.shape, self.timer = app, key, radio, None, 0
-        self.falls = self.head = self.meter = self.hold_key = self.heard_list = self.freqs = self.supply = None
+        self.falls = self.head = self.meter = self.hold_key = self.heard_list = self.freqs = self.supply = self.sheet = None
         self.now, self.setters, self.mode_pick = {}, {}, None                  # now: the newest message of each stream
         self.listening, self.filling = False, False
+        self.sound_at = 0                       # when sound came last, or was asked for
         self.name, self.why = L("", "big-word", wrap=False), L("", "body")
         self.notes = L("", "sm", selectable=False)
         self.again = button("Try again", radio.try_again, "key main")
@@ -290,11 +316,11 @@ class RadioPage(Gtk.Stack):
 
     def build(self):
         r, can = self.radio, self.radio.can
-        self.falls = self.meter = self.hold_key = self.heard_list = self.freqs = self.mode_pick = None
+        self.falls = self.meter = self.hold_key = self.heard_list = self.freqs = self.mode_pick = self.sheet = None
         self.setters, self.now = {}, {}
         # on top: the frequency, how strong it is, what the radio is fed with
         self.entry = Gtk.Entry()
-        self.head = Head(self.entry, "Tune", self.tune)
+        self.head = Head(self.entry, "Tune", self.tune, lambda: self.radio.about.get("hears"))
         self.head.press.set_can_target("tune" in can)
         self.said, self.supply = L("", "sm", wrap=False, ellipsize=3, xalign=1), L("", "num s", wrap=False, xalign=1)
         top = Flow(self.head, Gtk.Box(hexpand=True), spacing=14, cls="console-head")
@@ -308,10 +334,12 @@ class RadioPage(Gtk.Stack):
             self.falls = Stream(self.app)
             if "tune" in can:
                 self.falls.on_tune = self.tune
-            parts["falls"] = (None, self.falls)
+            if r.about["controls"] and not upright.phone:       # on a phone the picture is too low for it: they stand among the lists
+                self.sheet, settings = Sheet(self.falls), self.controls()
+            parts["falls"] = (None, self.sheet or self.falls)
         if "tune" in can:
             parts["freqs"] = ("Frequencies", self.freq_list())
-        if r.about["controls"]:
+        if r.about["controls"] and not self.sheet:
             parts["set"] = ("Settings", self.controls())
         if "heard" in can:
             self.heard_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
@@ -352,12 +380,17 @@ class RadioPage(Gtk.Stack):
             v.set_hexpand(False)
             low.append(self.play)
             low.append(v)
+        if self.sheet:
+            b = button("Settings", None, "key", "tune")
+            b.connect("clicked", lambda b: self.sheet.show("Settings", settings, b))
+            b.set_valign(Gtk.Align.CENTER)
+            low.append(b)
         low.append(Gtk.Box(hexpand=True))
-        if "send" in can:
+        if "send" in can and not (r.found.page and web()):          # with a page of its own, that is where one talks: this one is for listening
             self.hold_key = HoldKey(self.app, r)
             upright.moves(self.hold_key, low, thumb)
         page = vbox(top, middle, spacing=0)
-        if len(modes) > 1 or can & {"sound", "send"}:
+        if len(modes) > 1 or can & {"sound", "send"} or self.sheet:
             page.append(low)
         page.append(thumb)
         page.append(lists)
@@ -384,12 +417,23 @@ class RadioPage(Gtk.Stack):
         if self.falls and self.falls.tuned != s["hz"]:
             self.falls.tuned = s["hz"]
             self.falls.queue_draw()
-        self.said.set_text((f"Sending, by {s['by']}" if s["by"] else "Sending") if r.sending else "" if self.mode_pick else s["mode"])
+        self.say()
         if self.freqs:
             for row in self.freqs.rows:
                 (row.add_css_class if row.hz == s["hz"] else row.remove_css_class)("on")
         if self.hold_key:
             self.hold_key.show_state()
+
+    def say(self):
+        """The line at the top right: who sends, that no sound comes, or the mode where it stands nowhere else."""
+        r, s = self.radio, self.radio.state
+        if r.sending:                           # it hears nothing meanwhile
+            self.sound_at = connectors.now()
+        visit = self.app.vs_words(self.key)
+        text = ((f"Sending, by {s['by']}" if s["by"] else "Sending") if r.sending else visit or self.listening and no_sound(connectors.now() - self.sound_at)
+                or ("" if self.mode_pick else s["mode"]))
+        if self.said.get_text() != text:
+            self.said.set_text(text)
 
     # ------------------------------------------------------------------ what a finger does
     def tune(self, hz, mode=None):
@@ -409,12 +453,13 @@ class RadioPage(Gtk.Stack):
         GLib.idle_add(lambda: self.show_state() and False)
 
     def listen(self):
-        self.listening = not self.listening
+        self.listening, self.sound_at = not self.listening, connectors.now()
         (self.play.add_css_class if self.listening else self.play.remove_css_class)("main")
         self.play.get_child().get_last_child().set_text("Stop" if self.listening else "Listen here")
         self.radio.want("sound", ["sound"] if self.listening else [])
         if not self.listening:
             self.app.cx_sound.end()
+        self.show_state()
 
     # ------------------------------------------------------------------ its parts
     def freq_list(self):
@@ -533,7 +578,7 @@ class RadioPage(Gtk.Stack):
     def ask_streams(self, on):
         self.water = self.app.cx_water()        # tick() asks again when that changes: another choice in the settings, or the charger came or went
         width = max(400, min(1280, self.falls.get_width() or 860)) if self.falls else 0
-        if self.water == "fine" and self.falls and (native := self.falls.get_native()):        # as fine as the screen
+        if self.falls and (native := self.falls.get_native()):          # a point for every pixel of the screen: with fewer it looks out of focus
             width = min(2000, round(width * native.get_surface().get_scale()))
         self.radio.want("page", ["meter", "supply", {"stream": "spectrum", "points": width, "per_second": WATER[self.water][0]}] if on else [])
 
@@ -554,6 +599,8 @@ class RadioPage(Gtk.Stack):
         m = self.now.pop("supply", None)
         if m and self.supply:
             self.supply.set_text(supply_words(m))
+        if self.listening and self.radio.state:
+            self.say()
         return True
 
 
@@ -588,12 +635,14 @@ class Connected:
 
     def cx_begin(self, folders=None):
         """Once the pages are there. Starts those that the person connected."""
-        self.cx_sound, self.cx_heard, self.cx_pages, self.cx_own, self.cx_due = RadioSound(), {}, {}, {}, set()
+        self.cx_sound, self.cx_heard, self.cx_pages, self.cx_own, self.cx_tabs, self.cx_due = RadioSound(), {}, {}, {}, {}, set()
         self.conn = connectors.Connectors(self.settings, self.cx_tell, folders, units=units.words())
         self.cx_guard, self.cx_awake = SleepGuard(self.conn.quiet), Awake()
+        self.vs_begin()
         self.win.connect("close-request", lambda _w: self.cx_asks_busy(self.quit, "Close the dashboard"))
         self.cx_watch_touch(self.win)
         self.win.connect("notify::visible-dialog", lambda w, _p: self.cx_watch_touch(w.get_visible_dialog()))
+        self.nav_btns["sdr"].connect("clicked", self.cx_radio_tab)
         self.cx_ask = []
         if not self.testing or folders:
             self.cx_start()
@@ -620,7 +669,7 @@ class Connected:
         return {r: radios.reach(self.settings, r, self.cx_ranges(r)) for r in here}
 
     def cx_lists(self):
-        """After a radio came to the list or left it, or said its name: "Radios and antennas" and "Who does what" are made anew."""
+        """After a radio came to the list or left it, or said its name: "Antennas" and "Who does what" are made anew."""
         for k, r in self.conn.radios.items():
             e, name = self.conn.entry(k), r.about.get("name")
             is_flat = "flat" in r.can and "sound" in r.can
@@ -679,6 +728,8 @@ class Connected:
             if self.vhf_feed:                   # the radio goes back to where it was
                 self.vhf_feed.stop()
                 self.vhf_feed.thread.join(1)
+            elif self.vs_trip:
+                steady(self.vs_end_now)()
             steady(self.cx_sound.end)()
             steady(self.conn.end)()
         super().do_shutdown()
@@ -702,8 +753,10 @@ class Connected:
                 self.co_feed.put(m)
             if self.vhf_feed and self.vhf_feed.radio is radio:
                 self.vhf_feed.put(m)
-            if page and page.listening and not self.testing:
-                self.cx_sound.play(m)
+            if page and page.listening:
+                page.sound_at = connectors.now()
+                if not self.testing:
+                    self.cx_sound.play(m)
         elif what == "busy":
             GLib.idle_add(self.cx_busy)
         elif what in ("meter", "supply"):
@@ -960,6 +1013,8 @@ class Connected:
         return False
 
     cx_busy_tick = 0
+    cx_own, cx_tabs = {}, {}               # its own page and tab for each radio that brings one; the tab of each other one that can send
+    cx_names, cx_names_pick, cx_following = None, None, False      # the list of receivers at the end of the tabs
 
     def cx_busy(self):
         """A radio is busy with something that shouldn't be cut off, or isn't any more: no sleep meanwhile, and the list says it. Looked at every second: one that hangs says nothing."""
@@ -1030,20 +1085,62 @@ class Connected:
             del self.nav_btns[name], self.cm_tab_of[b], self.cm_section_of[name]
         for name, r in want.items():
             if name not in self.cx_own:
-                p = OwnPage(self, r)
+                key = next(k for k, x in self.conn.radios.items() if x is r)
+                p = OwnPage(self, r, lambda k=key: SPACE_OFFERED and bool((self.conn.entry(k) or {}).get("space")))
                 b = Gtk.ToggleButton(child=L(r.found.page["name"], wrap=False, ellipsize=3, width_chars=6, max_width_chars=16))
                 b.connect("clicked", lambda _b, n=name: self.go_page(n))
                 self.cx_own[name] = p, b
                 self.stack.add_named(p, name)
                 self.cm_tabs.insert_child_after(b, self.nav_btns["radios"])
                 self.nav_btns[name], self.cm_tab_of[b], self.cm_section_of[name] = b, "receiver", "receiver"
-        self.cx_own_tabs()
 
-    def cx_own_tabs(self):
-        """With several radios that bring a page there is no room for all the tabs: the one of the radio whose name is picked."""
+    # ------------------------------------------------------------------ the tabs of what can send: only while it is there
+    def cx_alone(self, k):
+        """Whether this radio's page in the Radio tab is the place to send with it: it can, and brings no page of its own."""
+        r = self.conn.radios.get(k)
+        return bool(r) and "send" in r.can and f"cxown{k}" not in self.cx_own
+
+    def cx_radio_tab(self, _b):
+        """The tab "Radio" is for listening: not the page of a radio that has a tab of its own."""
         now = self.cm_radio_stack.get_visible_child_name()
-        for name, (_p, b) in self.cx_own.items():
-            b.set_visible(len(self.cx_own) < 2 or name == f"cxown{now}" or self.stack.get_visible_child_name() == name)
+        if now != "own" and self.cx_alone(int(now)):
+            self.cx_show("own", keep=False)
+
+    def cx_radio_tabs(self):
+        """A tab for each radio that can send and brings no page of its own. It opens this program's page for it, under its name."""
+        want = {k: r.about.get("name") or r.found.name for k, r in self.conn.radios.items() if self.cx_alone(k)}
+        for k in [k for k, (_b, word) in self.cx_tabs.items() if want.get(k) != word]:
+            b, _word = self.cx_tabs.pop(k)
+            self.cm_tabs.remove(b)
+            del self.cm_tab_of[b]
+        for k, word in want.items():
+            if k not in self.cx_tabs:
+                b = Gtk.ToggleButton(child=L(word, wrap=False, ellipsize=3, width_chars=6, max_width_chars=16))
+                b.connect("clicked", lambda _b, k=k: (self.cx_show(str(k), keep=False), self.go_page("sdr")))
+                self.cx_tabs[k], self.cm_tab_of[b] = (b, word), "receiver"
+                self.cm_tabs.insert_child_after(b, self.nav_btns["sats"])
+
+    def cm_tab_now(self, page):
+        """The tab of what is seen."""
+        if page == "sdr":
+            now = self.cm_radio_stack.get_visible_child_name()
+            for k, (b, _word) in self.cx_tabs.items():
+                if str(k) == now:
+                    return b
+        return self.nav_btns.get(page)
+
+    def cm_tab_there(self, b, page):
+        """What sends has a tab only while it is connected; and the one that is open stays."""
+        if b is self.cm_tab_now(page):
+            return True
+        for name, dev in (("tx", "hackrf"), ("portapack", "portapack")):
+            if b is self.nav_btns[name]:
+                return dev in self.cm_devs
+        mine = [own for _p, own in self.cx_own.values()] + [tab for tab, _word in self.cx_tabs.values()]
+        if b in mine and len(mine) > 2:                     # no room for all: the one of the radio that is picked
+            now = self.cm_radio_stack.get_visible_child_name()
+            return b is self.cx_own.get(f"cxown{now}", (0, 0))[1] or any(str(k) == now and b is tab for k, (tab, _word) in self.cx_tabs.items())
+        return True
 
     def cx_to_page(self, radio, data):
         for p, _b in self.cx_own.values():
@@ -1056,39 +1153,70 @@ class Connected:
         for p, _b in getattr(self, "cx_own", {}).values():
             p.dress()
 
+    def cx_receivers(self):
+        """What the Radio page can listen with: ("own:hackrf", its name) for what is plugged in, ("3", its name) for a connected radio."""
+        own = [(f"own:{d}", radios.NAMES[d]) for d in radios.SDR if d in self.cm_devs]
+        if len(own) > 1:
+            own.insert(0, ("own:auto", "By itself"))
+        return (own or [("own:", "No receiver plugged in")]) + [(str(k), r.about.get("name") or r.found.name) for k, r in self.conn.radios.items()]
+
+    def cx_receiver_now(self):
+        names = dict(self.cx_receivers())
+        now = self.cm_radio_stack.get_visible_child_name()
+        if now == "own":
+            now = f"own:{radios.choice(self.settings, 'listen')}"
+            return now if now in names else next(iter(names))
+        return now if now in names else next(iter(names))
+
     def cx_name_keys(self):
-        """The names at the end of the tabs, as soon as there is more than the receivers of the device itself."""
-        names = [("own", "Receiver")] + [(str(k), r.about.get("name") or r.found.name) for k, r in self.conn.radios.items()]
-        if names == getattr(self, "cx_names", None):
+        """The list at the end of the tabs that says with which receiver the Radio page listens."""
+        if not hasattr(self, "conn"):
             return
-        self.cx_names = names
-        clear(self.cm_radio_names)
-        if len(names) > 1:
-            was = self.cm_radio_stack.get_visible_child_name()
-            kept = self.settings.get("radio_shown", names[1][0])
-            on = next((n for n in (was if was != "own" else kept, kept) if n in dict(names)), names[1][0])
-            if len(names) <= 3 and sum(len(w) for _n, w in names) <= 36:
-                pick = toggle_group(names, on, self.cx_show)
-            else:
-                pick = dropdown([w for _n, w in names], list(dict(names)).index(on), lambda i: self.cx_show(names[i][0]))
-            pick.set_valign(Gtk.Align.CENTER)
-            self.cm_radio_names.append(pick)
-            self.cx_names_pick = pick
-            self.cx_show(on, keep=False)
-        else:
-            self.cx_names_pick = None
-            self.cx_show("own", keep=False)
+        self.cx_radio_tabs()
+        names = self.cx_receivers()
+        shown = self.cm_radio_stack.get_visible_child_name()
+        if names != self.cx_names:
+            radio_names = [n for n, _w in names if not n.startswith("own")]
+            if shown not in ("own", *radio_names):
+                self.cm_radio_stack.set_visible_child_name("own")
+            kept = self.settings.get("radio_shown", radio_names[0] if radio_names else "own")
+            came = {n for n, _w in names} - {n for n, _w in self.cx_names or ()}
+            self.cx_names = names
+            clear(self.cm_radio_names)
+            self.cx_names_pick = dropdown([w for _n, w in names], 0, self.cx_picked)
+            self.cx_names_pick.set_valign(Gtk.Align.CENTER)
+            self.cm_radio_names.append(L("Receiver", "sm", wrap=False, valign=Gtk.Align.CENTER))
+            self.cm_radio_names.append(self.cx_names_pick)
+            if kept in came and shown == "own" and not self.cx_alone(int(kept)):       # the radio that was listened with last is there again
+                self.cx_show(kept, keep=False)
+        self.cx_follow()
         self.show_where()
+
+    def cx_follow(self):
+        """The list shows what is used, whoever chose it."""
+        if self.cx_names_pick:
+            self.cx_following = True
+            self.cx_names_pick.set_selected([n for n, _w in self.cx_names].index(self.cx_receiver_now()))
+            self.cx_following = False
+
+    def cx_picked(self, i):
+        """A finger on the list. A receiver of this device plays the channels and shows the spectrum from now on, as in "Who does what"."""
+        if self.cx_following or not 0 <= i < len(self.cx_names):
+            return
+        name = self.cx_names[i][0]
+        if not name.startswith("own"):
+            self.cx_show(name)
+            return
+        self.cx_show("own")
+        if name[4:]:
+            for task in ("listen", "look"):
+                self.on_radio_choice(task, name[4:])
 
     def cx_show(self, name, keep=True):
         if name:
             self.cm_radio_stack.set_visible_child_name(name)
-            pick = getattr(self, "cx_names_pick", None)         # shown from somewhere else: the names follow
-            if isinstance(pick, Gtk.DropDown):
-                pick.set_selected(list(dict(self.cx_names)).index(name))
-            elif pick and name in dict(self.cx_names):
-                pick.set_active_name(name)
-            self.cx_own_tabs()
+            self.cx_follow()
+            self.show_where()
             if keep:
                 self.settings["radio_shown"] = name
                 self.save_settings()
@@ -1096,7 +1224,7 @@ class Connected:
     def show_where(self):
         super().show_where()
         if hasattr(self, "cm_radio_names"):
-            here = self.stack.get_visible_child_name() == "sdr" and self.cm_radio_names.get_first_child() is not None
+            here = self.stack.get_visible_child_name() == "sdr" and self.cx_names_pick is not None
             self.cm_radio_names.set_visible(here)
             self.cm_rx_says.set_visible(not here)
 
@@ -1235,7 +1363,7 @@ class Connected:
                 self.cx_right.append(hbox(L("Only listen: it can't send. Leave this on the first time", "body", wrap=False, hexpand=True), sw, spacing=12))
             can = self.conn.radios[e["key"]].can if on else ()
             gives = Gtk.Grid(column_homogeneous=True, column_spacing=24, row_spacing=10)
-            some = [w for need, w in (("position", ("lends", "Its position when ours is missing")), ("takes-position", ("gives", "Tell it our position")),
+            some = [w for need, w in (("send" if f.page and SPACE_OFFERED else None, ("space", "On its page, holding the space bar talks")), ("position", ("lends", "Its position when ours is missing")), ("takes-position", ("gives", "Tell it our position")),
                                       ("takes-log", ("log", "Tell it who is in the log")), ("takes-time", ("clock", "Set its clock, while ours is right"))) if need in can]
             for n, (what, word) in enumerate(some):
                 gives.attach(self.cx_place_switch(e, what, word), n % 2, n // 2, 1, 1)

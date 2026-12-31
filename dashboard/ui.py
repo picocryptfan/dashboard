@@ -1,5 +1,6 @@
 """Shared look & widgets for the Dashboard (GTK4 + libadwaita, dark, touch-first)."""
 import functools
+import glob
 import os
 import shutil
 import subprocess
@@ -9,7 +10,7 @@ import time
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 
 import look  # noqa: E402
 import upright  # noqa: E402
@@ -229,6 +230,36 @@ def heater():
 def tabkeys():
     """Whether the keyboard TabKeys is there and can work. GNOME lets no keyboard lie over other windows, and opens its own at a touch."""
     return os.path.exists(f"{HOME}/.local/bin/tabkeys") and "GNOME" not in os.environ.get("XDG_CURRENT_DESKTOP", "").upper()
+
+
+def keyboard_up():
+    """Whether a keyboard lies on the screen, or may. Whoever touches a space there is typing."""
+    say = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/nowhere"), "tabkeys")         # "1234 up", written by TabKeys itself
+    try:
+        with open(say) as f:
+            pid, word = f.read().split()
+        if os.path.exists(f"/proc/{int(pid)}"):
+            if word != "down":
+                return True
+        else:
+            raise ValueError
+    except (OSError, ValueError):                       # an older TabKeys doesn't say it: running is enough then
+        for p in glob.glob("/proc/[0-9]*/cmdline"):
+            try:
+                with open(p, "rb") as f:
+                    if b"tabkeys/tabkeys.py" in f.read():
+                        return True
+            except OSError:
+                pass
+    for name, path, face, what in (("org.kde.KWin", "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard", "visible"), ("sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "Visible")):
+        try:
+            if Gio.bus_get_sync(Gio.BusType.SESSION).call_sync(name, path, "org.freedesktop.DBus.Properties", "Get", GLib.Variant("(ss)", (face, what)), None,
+                                                               Gio.DBusCallFlags.NO_AUTO_START, 200, None).unpack()[0]:
+                return True
+        except GLib.Error as e:
+            if e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.TIMED_OUT):
+                return True                             # it is there and doesn't answer
+    return False
 
 
 def plasma():

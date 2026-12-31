@@ -18,6 +18,7 @@ import mapareas  # noqa: E402
 import marine  # noqa: E402
 import run_tests  # noqa: E402
 import sealanes  # noqa: E402
+import store  # noqa: E402
 
 
 def test_what_comes_along():
@@ -65,8 +66,24 @@ def test_phone_data():
         assert map_around.network() == "good"
         says["Connectivity"] = 1
         assert map_around.network() == "none"
+
+        kept = {}
+        mapareas.read_json, mapareas.write_json = lambda _f, _d: dict(kept), lambda _f, d: kept.update(d)
+
+        def waits():
+            chart_fetch._net[0] = -1e9
+            return chart_fetch.over_a_phone()
+        says.update(Connectivity=4, Metered=1)
+        assert waits(), "the charts wait for a real Wi-Fi: over a phone they would cost its data"
+        mapareas.allow_phone()                  # but a person who starts them there was told so, and means it
+        assert not waits() and mapareas.phone_allowed()
+        kept["phone"] -= 13 * 3600
+        assert waits(), "that doesn't hold for the next day"
+        says["Metered"] = 4
+        assert not waits()
     finally:
         map_around.subprocess.run, map_around.on_battery, map_around.how = run, battery_, how
+        chart_fetch._net[:], mapareas.read_json, mapareas.write_json = (-1e9, False), store.read_json, store.write_json
 
 
 def test_both_countries():

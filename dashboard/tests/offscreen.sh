@@ -22,7 +22,8 @@ BUS
 # Now and then such a screen doesn't come up at all: after 20 seconds without the program it is closed, and a new one tried.
 # GL, because with Vulkan this screen sometimes answers a new picture only after 13 seconds
 export GSK_RENDERER=${GSK_RENDERER:-gl}
-printf '#!/bin/bash\nunset XDG_CONFIG_HOME XDG_CACHE_HOME\n%s 2>&1 &\necho $! > %q\nwait $!\necho $? > %q\n' "$(printf '%q ' "$@")" "$D/up" "$D/code" > "$D/go"
+# TMPDIR again: kwin has special rights on some systems, and the system then takes this one away from it and from what it starts
+printf '#!/bin/bash\nunset XDG_CONFIG_HOME XDG_CACHE_HOME\nexport TMPDIR=%q\n%s 2>&1 &\necho $! > %q\nwait $!\necho $? > %q\n' "$D/t" "$(printf '%q ' "$@")" "$D/up" "$D/code" > "$D/go"
 chmod +x "$D/go"
 # A cache of its own: this screen and the real desktop would otherwise both keep rebuilding the same list of installed programs, because their
 # settings differ, and this one stood still for seconds meanwhile, once for almost three minutes

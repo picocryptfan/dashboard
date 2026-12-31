@@ -21,6 +21,7 @@ from cm_library import ChartLibrary
 from cm_map import ChartMap, css, kids, take
 from cm_radio import ChartRadio
 from cm_tablet import ChartTablet
+from cm_visits import VisitsPage
 from cm_radios import RadiosPage
 from cm_weather import ChartWeather
 from engine import Compass
@@ -360,8 +361,8 @@ class ChartShell:
         for name, b in self.cm_sections.items():
             b.set_active(name == here)
         for b, name in self.cm_tab_of.items():
-            b.set_visible(name == here)
-            b.set_active(self.nav_btns.get(page) is b)
+            b.set_visible(name == here and self.cm_tab_there(b, page))
+            b.set_active(self.cm_tab_now(page) is b)
         self.cm_tabs.set_visible(here != "map")
         for w in self.cm_ends.values():
             w.set_visible(w is self.cm_ends.get(page))
@@ -504,6 +505,6 @@ class ChartShell:
 
 def make(Dashboard):
     """The program with its frame. (A function, because gridsquare.py is the main program and can't be imported twice.)"""
-    class ChartDashboard(Connected, ChartShell, PhoneFrame, ChartMap, RadiosPage, ChartRadio, ChartWeather, ChartAmateur, ChartLibrary, ChartTablet, Dashboard):
+    class ChartDashboard(Connected, VisitsPage, ChartShell, PhoneFrame, ChartMap, RadiosPage, ChartRadio, ChartWeather, ChartAmateur, ChartLibrary, ChartTablet, Dashboard):
         pass
     return ChartDashboard

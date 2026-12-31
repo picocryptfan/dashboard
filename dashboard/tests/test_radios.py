@@ -160,6 +160,7 @@ def test_in_short():
     assert said["Rounds"].startswith("The RTL-SDR rests on ships and looks for the marine forecast every 6 hours."), said
     said = dict(cm_radios.in_short({"radios": {"listen": "ask"}}, {"rtlsdr": None, "rig": None}, False))
     assert said["You are asked"] == "which radio to use when you tap a channel." and said["Rounds"].startswith("Off.")
+    assert ("Scheduled frequencies", "So it is.") in cm_radios.in_short({}, {"cx1": None}, False, ["So it is."])
     assert cm_radios.in_short({}, {}, False)[0][0] == "No radio is connected"
 
 

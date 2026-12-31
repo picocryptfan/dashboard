@@ -48,7 +48,7 @@ class Listener:
         self.channels = channels or [c for c in ml.ALL if c in ml.near_channels()]
         self.write = write or (lambda base: subprocess.run(ml.writer_command(base), timeout=20))
         self.parts, self.came, self.stopped = [], threading.Condition(), False
-        self.rate, self.fit, self.channel = 0, None, None
+        self.rate, self.fit, self.channel, self.reached = 0, None, None, None         # reached: the last channel it really went to
         self.thread = threading.Thread(target=self.run, daemon=True)
 
     def start(self):
@@ -107,7 +107,7 @@ class Listener:
         said.wait(TUNE_S)
         ok, why = answer[0] if answer else (False, "The radio didn't answer.")
         if ok:
-            self.channel = channel
+            self.channel = self.reached = channel
         return ok, why
 
     def hear(self, seconds):
@@ -206,8 +206,8 @@ class Listener:
     def back(self):
         """To where it was, if it still stands where it was put and nobody is using it."""
         hz, mode = self.was
-        if hz and self.channel and self.gone() in (None, "stopped") and not self.radio.sending and self.at():
+        if hz and self.reached and self.gone() in (None, "stopped") and not self.radio.sending and self.at():
             self.radio.tune(int(hz), mode or None)
 
     def at(self):
-        return abs((self.radio.state.get("hz") or 0) - ml.ALL[self.channel] * 1e6) <= AWAY_HZ
+        return abs((self.radio.state.get("hz") or 0) - ml.ALL[self.reached] * 1e6) <= AWAY_HZ

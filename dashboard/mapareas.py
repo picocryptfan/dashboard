@@ -16,6 +16,7 @@ CANADA = (41.6, -141.1, 83.2, -52.0)
 STEP = 1.0, 1.5                             # one area: degrees of latitude and longitude, some 110 x 110 km
 REACH = 60                                  # km around us
 MOST = 30                                   # areas added at a time
+PHONE_H = 12                                # how long a "yes" to the phone's data holds
 KINDS = ("topo", "elevation", "charts")     # what comes by area: an entry in FILE without a list of these means all of them
 
 
@@ -52,6 +53,17 @@ def covered(box, boxes):
     """Whether these boxes together cover it, but for a corner (mostly open sea): looked at in 12 x 12 places."""
     s, w, n, e = box
     return sum(in_any(s + (n - s) * (i + 0.5) / 12, w + (e - w) * (j + 0.5) / 12, boxes) for i in range(12) for j in range(12)) >= 122
+
+
+def allow_phone():
+    """A person started a download while the internet came from a phone's hotspot: it may use the phone's data for the next hours."""
+    d = read_json(FILE, {})
+    d["phone"] = int(time.time())
+    write_json(FILE, d)
+
+
+def phone_allowed():
+    return 0 <= time.time() - read_json(FILE, {}).get("phone", 0) < PHONE_H * 3600
 
 
 def added(kind=None):

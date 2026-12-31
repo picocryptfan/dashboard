@@ -22,6 +22,7 @@ class DataLayers:
     def look_up(self, lat, lon, points=True):
         """A place on the map was tapped: find what the data layers have there, in the background."""
         keys, zoom, here = self.data_on(), self.map.zoom, (lat, lon)
+        chart = points and self.state.get("base") == "marine"
 
         def work():
             found = datalayers.points_at(lat, lon, zoom, keys) if points else []
@@ -41,18 +42,21 @@ class DataLayers:
                     a, b = (f"{max(0, x):,.0f}" for x in d)
                     lines.append(f"Depth around here about {a if a == b else f'{a}–{b}'} m "
                                  "<span alpha='70%'>(world model below mean sea level, not for navigation)</span>")
-            GLib.idle_add(done, found, shop, lines)
+            GLib.idle_add(done, found, shop, lines, self.chart_offline(lat, lon) if chart and not found else [])
 
-        def done(found, shop, lines):
+        def done(found, shop, lines, signs):
             if self.selected != here:       # something else was tapped meanwhile
                 return False
             if found:
                 self.show_data(found)
             elif shop:
                 self.select_object("place", search.result(shop, self.home()))
-            elif lines:
-                self.place_info = here, lines
-                self.update_info()
+            else:
+                if lines:
+                    self.place_info = here, lines
+                    self.update_info()
+                if chart:
+                    self.chart_touched(here, signs)
             return False
         threading.Thread(target=work, daemon=True).start()
 

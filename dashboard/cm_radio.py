@@ -111,22 +111,60 @@ def tick_row(word, switch):
     return hbox(L(word, "body", wrap=False, hexpand=True, ellipsize=3), take(switch), spacing=8, cls="slim")
 
 
-class Keypad(Gtk.Popover):
-    """Digits as large as a thumb: a frequency without the on-screen keyboard. go(Hz)."""
+ANY = [(1e4, 6e9)]                      # what the receivers here can have between them
 
-    def __init__(self, word, go):
+
+def understood(typed, ranges=None):
+    """(Hz, whether that can be heard) of what was typed, or (0, False). With a point it is MHz. Without one it is MHz too if that can be heard, and otherwise kHz or
+    Hz, if only one of them can: 7096 on a shortwave radio is 7.096."""
+    try:
+        n = float(typed)
+    except ValueError:
+        return 0, False
+
+    def heard(hz):
+        return any(lo <= hz <= hi for lo, hi in ranges or ANY)
+    mhz = int(round(n * 1e6))
+    if "." not in typed and not heard(mhz):
+        fits = [hz for hz in (int(n * 1000), int(n)) if heard(hz)]
+        if len(fits) == 1:
+            return fits[0], True
+    return mhz, mhz > 0 and heard(mhz)
+
+
+class Keypad(Gtk.Popover):
+    """Digits as large as a thumb: a frequency without the on-screen keyboard. go(Hz). ranges(): what the radio hears, [(lowest, highest)] in Hz, or None."""
+
+    def __init__(self, word, go, ranges=lambda: None):
         super().__init__(css_classes=["keypad"])
-        self.go, self.typed = go, ""
+        self.word, self.go, self.ranges, self.typed = word, go, ranges, ""
         self.shown, self.hint = L("", "big", wrap=False, xalign=1, hexpand=True), L("", "sm", wrap=False, ellipsize=3)
         grid = Gtk.Grid(column_spacing=8, row_spacing=8, column_homogeneous=True)
         for i, d in enumerate("789456123.0"):
             b = button(d, lambda d=d: self.press(d), "key digit")
             grid.attach(b, i % 3, i // 3, 1, 1)
-        grid.attach(button(None, lambda: self.press(""), "key digit", "arrow_back"), 2, 3, 1, 1)
+        grid.attach(button("Delete", lambda: self.press(""), "key"), 2, 3, 1, 1)
         self.main = button(word, self.enter, "key main digit")
-        self.set_child(vbox(hbox(self.shown, L("MHz", "unit", wrap=False, valign=Gtk.Align.END)), self.hint, grid, self.main, spacing=8, width_request=300,
+        self.main.get_child().set_ellipsize(3)
+        self.unit = L("MHz", "unit", wrap=False, valign=Gtk.Align.END)
+        self.set_child(vbox(hbox(self.shown, self.unit), self.hint, grid, self.main, spacing=8, width_request=300,
                             margin_top=8, margin_bottom=8, margin_start=8, margin_end=8))
         self.connect("show", lambda *_: self.begin())
+        keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)       # a real keyboard types here too
+        keys.connect("key-pressed", self.on_key)
+        self.add_controller(keys)
+
+    def on_key(self, _c, key, _code, mods):
+        name = (Gdk.keyval_name(key) or "").removeprefix("KP_")
+        d = {"period": ".", "comma": ".", "Decimal": ".", "Separator": ".", "BackSpace": ""}.get(name, name if name in tuple("0123456789") else None)
+        if name in ("Return", "Enter"):
+            if self.main.get_sensitive():
+                self.enter()
+            return True
+        if d is None or mods & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK):
+            return False
+        self.press(d)
+        return True
 
     def begin(self):
         self.typed = ""
@@ -134,21 +172,22 @@ class Keypad(Gtk.Popover):
 
     def press(self, d):
         new = self.typed + d if d else self.typed[:-1]
-        if re.fullmatch(r"\d{0,4}(\.\d{0,6})?", new):
+        if re.fullmatch(r"\d{0,10}|\d{0,4}\.\d{0,6}", new):
             self.typed = new
         self.show_typed()
 
     def hz(self):
-        try:
-            return int(round(float(self.typed) * 1e6))
-        except ValueError:
-            return 0
+        return understood(self.typed, self.ranges())[0]
 
     def show_typed(self):
+        hz, heard = understood(self.typed, self.ranges())
         self.shown.set_text(self.typed or "0")
-        e = known(self.hz()) if self.hz() else None
-        self.hint.set_text(e[1] if e else "Type the frequency")
-        self.main.set_sensitive(self.hz() > 0)
+        self.unit.set_text("MHz" if not hz or "." in self.typed or hz >= float(self.typed) * 1e6 else "kHz" if hz >= float(self.typed) * 1000 else "Hz")
+        e = known(hz) if hz and heard else None
+        self.hint.set_text(e[1] if e else "Type it in MHz, for example 7.096" if not hz else "" if heard else "This is out of range. Is the point missing?" if "." not in self.typed
+                           else "This is out of range")
+        self.main.get_child().set_text(f"{self.word} {mhz_text(hz)}" if hz and heard else self.word)
+        self.main.set_sensitive(hz > 0 and heard)
 
     def enter(self):
         self.popdown()
@@ -158,13 +197,13 @@ class Keypad(Gtk.Popover):
 class Head(Gtk.Box):
     """Channel number and frequency, always together. Touching the frequency opens the digits."""
 
-    def __init__(self, entry, word, go):
+    def __init__(self, entry, word, go, ranges=lambda: None):
         super().__init__(spacing=14, valign=Gtk.Align.CENTER)
         self.entry = entry
         self.no, self.service = L("", "big no", wrap=False, xalign=0.5), L("", "sm", wrap=False, xalign=0.5)
         self.box = vbox(self.no, self.service, spacing=0, cls="channel-box", valign=Gtk.Align.CENTER)
         self.mhz, self.what = L("", "big", wrap=False), L("", "lb", wrap=False, ellipsize=3)
-        press = self.press = Gtk.MenuButton(css_classes=["freq-key"], tooltip_text="Type a frequency", popover=Keypad(word, go))
+        press = self.press = Gtk.MenuButton(css_classes=["freq-key"], tooltip_text="Type a frequency", popover=Keypad(word, go, ranges))
         press.set_child(hbox(self.mhz, L("MHz", "unit", wrap=False, valign=Gtk.Align.END, margin_bottom=6), spacing=6))
         self.append(self.box)
         self.append(vbox(press, self.what, spacing=0, valign=Gtk.Align.CENTER))
@@ -297,7 +336,7 @@ class Falls(Waterfall):
         for k in range(first // PART, count // PART + 1):
             a, b = max(first, k * PART - 1), min(count, k * PART + PART - 1)    # with the newest row of the older picture: it lies under the seam
             p = had.get(k)
-            if not p or p.first > a or p.last > b or rows[p.last - count - 1] is not p.row:
+            if not p or p.first > a or p.last > b or count - p.last >= len(rows) or rows[p.last - count - 1] is not p.row:
                 p = Part(k, len(rows[-1]))
                 p.first = a
             for m in range(a if p.last is None else p.last + 1, b + 1):
@@ -356,7 +395,8 @@ class Falls(Waterfall):
                     i = p.k * PART + PART - 1
                     img = p.img[i - p.last:i - p.first + 1]
                     p.tex = texture(img, img.shape[1], img.shape[0])
-                snap.append_scaled_texture(p.tex, Gsk.ScalingFilter.LINEAR, box(0, y2 + (gone - p.last * high) / sharp, w, p.tex.get_height() * high / sharp))
+                exact = p.tex.get_width() == round(w * sharp)           # a point for every pixel stays sharp; anything else is smoothed
+                snap.append_scaled_texture(p.tex, Gsk.ScalingFilter.NEAREST if exact else Gsk.ScalingFilter.LINEAR, box(0, y2 + (gone - p.last * high) / sharp, w, p.tex.get_height() * high / sharp))
             x = self.place(w)
             if x is not None:
                 snap.append_color(rgba(look.rgb("ink")), box(x - 1, y2, 2, h - y2))
@@ -576,6 +616,7 @@ class Entry(GObject.Object):
 
 
 class ChartRadio(SignalCard):
+    cm_devs = frozenset()               # what is plugged in, as last seen
     SDR_PAGES, TX_PAGE, DECODE_PAGE, PORTAPACK_PAGE = ("sdr", "scan", "decode", "sats", "tx", "portapack", "radios"), "tx", "decode", "portapack"
 
     REWIND_KEY, REWIND_SUB = "key small", "sm"
@@ -612,7 +653,7 @@ class ChartRadio(SignalCard):
     # ------------------------------------------------------------------ at the end of the tabs: which receiver, and what it does
     def cm_receivers(self):
         self.cm_rx_says = L("", "live", wrap=False, ellipsize=3, xalign=1, margin_end=16)
-        self.cm_radio_names = hbox(spacing=0, margin_end=8, visible=False)
+        self.cm_radio_names = hbox(spacing=10, margin_end=8, visible=False)
         return hbox(self.cm_rx_says, self.cm_radio_names, spacing=0)
 
     def show_sdr_page(self, devs, st, passes):
@@ -623,6 +664,9 @@ class ChartRadio(SignalCard):
         busy = self.cm_running != "off" or self.wf.proc
         if self.stack.get_visible_child_name() == "radios":
             self.ra_fill(devs)
+        if devs != self.cm_devs:
+            self.cm_devs = set(devs)
+            self.cx_name_keys()
         self.cm_rx_says.set_text((" and ".join(names) + (" at work" if busy else " ready")) if names else "No receiver plugged in")
         css(self.cm_rx_says, "live" if names else "sm")
         for job, b in self.cm_tasks.items():

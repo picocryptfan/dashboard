@@ -11,6 +11,7 @@ import mapareas
 import mapstate
 import packs
 import regions
+from cm_legend import LegendMaps
 from icons import sym
 from page_downloads import gb
 from ui import L, clear, hbox, toggle_group, vbox
@@ -20,17 +21,18 @@ OFTEN, SELDOM = 10, 300                     # s between two looks: while somethi
 SCOUT = "io.github.rinigus.OSMScoutServer"
 
 
-class HereMaps:
+class HereMaps(LegendMaps):
     def make_here_key(self):
         self.he_name, self.he_rows, self.he_at, self.he_seen, self.he_busy = None, [], None, None, False
-        self.he_picked, self.he_whole, self.he_next = set(), False, 0
+        self.he_picked, self.he_whole, self.he_next, self.he_phone = set(), False, 0, False
         self.he_icon, self.he_title, self.he_words = Gtk.Image(pixel_size=24), L("", "num s", wrap=False, ellipsize=3, xalign=0), L("", "sm", wrap=False, ellipsize=3, xalign=0)
         for w in (self.he_title, self.he_words):
             w.set_max_width_chars(44)
         self.he_key = Gtk.Button(css_classes=["here-key"], halign=Gtk.Align.END, valign=Gtk.Align.END, visible=False, tooltip_text="Maps of this region",
                                  child=hbox(self.he_icon, vbox(self.he_title, self.he_words, spacing=0, valign=Gtk.Align.CENTER), spacing=10))
         self.he_key.connect("clicked", lambda *_: self.he_open())
-        return self.he_key
+        self.he_row = hbox(self.make_legend_key(), self.he_key, spacing=0, halign=Gtk.Align.END, valign=Gtk.Align.END)      # the bottom right corner of the map
+        return self.he_row
 
     def make_here(self):
         """The panel."""
@@ -79,13 +81,17 @@ class HereMaps:
 
         def work():
             try:
+                phone = mapstate.on_a_phone()
                 rows = mapstate.rows(name, view)
             except Exception as e:              # a disk that is gone, a list half written: the next look may do better
-                rows = e
-            GLib.idle_add(show, rows)
+                rows, phone = e, False
+            GLib.idle_add(show, rows, phone)
 
-        def show(rows):
+        def show(rows, phone):
             self.he_busy = False
+            if phone != self.he_phone:
+                self.he_phone = phone
+                self.he_sum()
             busy = not isinstance(rows, Exception) and any(r["state"] in ("coming", "waiting") for r in rows)
             self.he_next = time.monotonic() + (OFTEN if busy else SELDOM)
             if isinstance(rows, Exception):
@@ -99,8 +105,8 @@ class HereMaps:
         threading.Thread(target=work, daemon=True).start()
 
     def he_show_key(self):
-        """Not while directions are given or somebody is overboard, beside another panel on a phone, or above the hours of the weather map: no room, and other worries."""
-        on = bool(self.he_name and self.he_rows and self.cm_now != "here" and not self.guiding and not self.nav.mob and not self.cm_ruler.get_visible() and not (self.ph_on and self.cm_now))
+        """Not while directions are given or somebody is overboard, or beside another panel on a phone: no room, and other worries."""
+        on = bool(self.he_name and self.he_rows and self.cm_now != "here" and not self.guiding and not self.nav.mob and not (self.ph_on and self.cm_now))
         if on:
             base = self.state.get("base", "street")
             words, mine = mapstate.words(self.he_rows, base), mapstate.that_matter(self.he_rows, base)
@@ -111,8 +117,13 @@ class HereMaps:
                 self.he_title.set_text(self.he_name)
                 self.he_words.set_text(words)
                 self.he_icon.set_from_icon_name(sym(icon))
-            self.he_key.set_margin_bottom(self.ph_under + (30 if self.layers.get("ruler", True) else 10))
         self.he_key.set_visible(on)
+        room = not self.nav.mob and not (self.ph_on and self.cm_now) and (not self.guiding or self.state.get("base") == "marine")
+        self.lg_key.set_visible(room and self.cm_now != "legend")
+        hours = self.cm_ruler.measure(Gtk.Orientation.VERTICAL, -1)[1] if self.cm_ruler.get_visible() else 0         # the hours of the weather map lie below them
+        self.he_row.set_margin_bottom(self.ph_under + hours + (30 if self.layers.get("ruler", True) else 10))
+        if self.cm_now == "legend":
+            self.lg_fill()
         if on:
             self.cm_none.set_visible(False)
 
@@ -179,6 +190,8 @@ class HereMaps:
             text += "Big ones wait for the charger."
         if not self.he_whole and self.he_rows and not any(x["area"] for x in self.he_rows) and self.he_part.get_visible():
             text = "Zoom in to choose only what the map shows. " + text
+        if some and self.he_phone:
+            text = "You are on a phone's hotspot: this uses the phone's data. " + text
         self.he_say.set_text(text.strip())
         self.he_say.set_visible(bool(text))
 

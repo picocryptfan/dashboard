@@ -28,15 +28,21 @@ def status(msg):
         store.write_status(STATUS, msg)
 
 
+def ask(name):
+    r = subprocess.run(["busctl", "get-property", "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager",
+                        "org.freedesktop.NetworkManager", name], capture_output=True, text=True, timeout=10).stdout.split()
+    return int(r[1]) if len(r) == 2 else 0
+
+
+def metered():
+    return ask("Metered") in (1, 3)
+
+
 def network():
     """"good", "paid" (a phone's hotspot, for example) or "none"."""
-    def ask(name):
-        r = subprocess.run(["busctl", "get-property", "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager",
-                            "org.freedesktop.NetworkManager", name], capture_output=True, text=True, timeout=10).stdout.split()
-        return int(r[1]) if len(r) == 2 else 0
     if ask("Connectivity") != 4:            # 4: all of the internet
         return "none"
-    return "paid" if ask("Metered") in (1, 3) and (how() != "all" or on_battery()) else "good"
+    return "paid" if metered() and (how() != "all" or on_battery()) else "good"
 
 
 def how():

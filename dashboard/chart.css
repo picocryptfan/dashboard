@@ -319,6 +319,7 @@ window.cm { --window-bg-color:var(--sheet); --window-fg-color:var(--ink); --view
 .big-word { font-family:"Barlow Semi Condensed"; font-weight:700; font-size:30px; }
 .cm button.connect-row { padding:6px 10px; min-height:52px; border-radius:0; } .cm button.connect-row.on { background:var(--fill); } .cm button.connect-row.on label { color:var(--on-fill); }
 
+.over-sheet { background:var(--sheet); border-left:1px solid var(--edge); }
 /* the answers beside the waterfall */
 .cm button.sig-row { padding:8px 0; min-height:52px; border-top:1px solid var(--rule); background:none; border-radius:0; }
 .beside { border-left:1px solid var(--edge); } .beside .panel { border-right:none; }

@@ -16,9 +16,10 @@ radio, books. Made for touch, and made to work **without internet**.
 - **Logbook** that can be merged with other full copies: nothing twice, and what was deleted can be put back. Reads and writes ADIF.
 - **Mesh radios:** Meshtastic and MeshCore, both at the same time, by USB, Wi-Fi or Bluetooth.
 - **Any other radio:** a small program of its own can bring it to the Radio page, which then shows what that radio can do. This is new and has
-  only been tried with a made-up radio, not with a real one that sends.
+  only been tried with a made-up radio, not with a real one that sends. If you allow it, that radio leaves its frequency at set times,
+  fetches the marine forecast or NAVTEX, and comes back; it tells you before, and you can cancel.
 - **Trip:** GPS quality, tracks, dashcam, stops along the way: gas, diesel, propane to refill or exchange, food, places to sleep. Diesel and propane
-  are marked for Canada so far.
+  are marked in Canada and, as far as OpenStreetMap knows them, in the United States.
 - **A phone as the backup GPS** over Wi-Fi, for when the device's own receiver has nothing.
 
 ## Pictures

@@ -474,6 +474,17 @@ class Tour:
             app.go_page("radios")
             app.ra_pick.set_active_name("connect")
             app.ra_fill_connect()
+        elif a in ("visits", "visit ask", "visit notice"):         # scheduled frequencies: the page, the question, the notice before leaving
+            k, r = max(app.conn.radios.items())
+            app.go_page("radios")
+            if a == "visit ask":
+                app.vs_question(k, r)
+            else:
+                app.vs_choose(r, on=True, navtex=240)
+                app.ra_pick.set_active_name("visits")
+                app.vs_fill()
+                if a == "visit notice":
+                    app.vs_fetch_now(k, r)
         elif a in ("who", "have"):
             app.go_page("radios")
             app.ra_pick.set_active_name(a)
@@ -647,12 +658,24 @@ class Tour:
             for ms, do in ((0, lambda: app.sdr_listen(156_800_000, "fm", name="Channel 16")), (1200, lambda: app.on_band(14_074_000)), (2400, lambda: app.cx_tune("cx1", 5_000_000_000, "am"))):
                 GLib.timeout_add(ms, lambda do=do: do() and False)
                 GLib.timeout_add(ms + 800, lambda: print("tap:", [(radios.named(f"cx{k}"), r.state.get("hz"), r.state.get("mode")) for k, r in app.conn.radios.items()], app.radio_why, app.ls_lbl.get_text(), flush=True))
+        elif a == "pad":                        # typed as the person did who saw it first
+            r = app.cx_pages[max(app.cx_pages)]
+            r.radio.about["hears"] = [(100e3, 30e6), (50e6, 54e6), (144e6, 148e6)]
+            self.popup = r.head.press.get_popover()
+            self.popup.popup()
+            for d in "7096":
+                self.popup.press(d)
+        elif a == "settings" and app.cx_pages[max(app.cx_pages)].sheet:
+            next(b for b in walk(app.cx_pages[max(app.cx_pages)]) if isinstance(b, Gtk.Button) and any(isinstance(w, Gtk.Label) and w.get_text() == "Settings" for w in walk(b))).emit("clicked")
         elif a in ("settings", "heard"):
             beside = [w for w in walk(app.cx_pages[max(app.cx_pages)]) if isinstance(w, Adw.ToggleGroup) and w.get_toggle_by_name("set" if a == "settings" else "heard")]
             beside[0].set_active_name("set" if a == "settings" else "heard")
         elif a == "hold":                       # made-up: nothing behind it can send
             k = next(k for k, r in app.conn.radios.items() if "send" in r.can)
-            r, key = app.conn.radios[k], app.cx_pages[k].hold_key
+            r, p = app.conn.radios[k], app.cx_pages[k]
+            r.found.page = p.shape = None       # one with a page of its own is talked with there: this is one without
+            p.fill()
+            key = p.hold_key
             r.tune(146_940_000)                 # a repeater's output: it sends 600 kHz lower, and the key says so
             app.go_page("sdr")
             app.cx_show(str(k))
@@ -854,7 +877,7 @@ class Tour:
         if env("TD_TOUR_SEARCH"):
             steps += [("search", i, t) for i, t in enumerate(env("TD_TOUR_SEARCH").split("|"))]
         if env("TD_TOUR_HAZARDS"):          # 1, or some of them: shoal,shoal2
-            steps += [("hazard", k, None) for k in ("pick", "shallow", "around", "shoal", "shoal2", "noway", "unsure", "rocks", "bridges", "lanes", "leave", "ahead", "low", "here", "here2", "here3", "list", "quebec", "warning", "ships", "notice", "harbour") if env("TD_TOUR_HAZARDS") == "1" or k in env("TD_TOUR_HAZARDS").split(",")]
+            steps += [("hazard", k, None) for k in ("pick", "shallow", "around", "shoal", "shoal2", "noway", "unsure", "rocks", "bridges", "lanes", "leave", "ahead", "low", "here", "here2", "here3", "list", "quebec", "warning", "ships", "notice", "harbour", "legend", "legend2", "legend3", "sign", "sign2", "square") if env("TD_TOUR_HAZARDS") == "1" or k in env("TD_TOUR_HAZARDS").split(",")]
         if env("TD_TOUR_HAZARDS") == "here-steps":
             steps.append(("hazard", "here-steps", None))
         if env("TD_TOUR_PROP"):
@@ -1381,6 +1404,32 @@ class Tour:
             GLib.timeout_add(300, lambda: (app.he_tick(), app.he_tick(), False)[-1])
             if what != "here":
                 GLib.timeout_add(900, lambda: (app.he_open(), app.he_pick("topo", True), app.he_fill(), False)[-1])
+        elif what in ("legend", "legend2", "legend3"):          # what the signs mean: of the sea chart, the streets, the topographic map
+            base, tab, *at = {"legend": ("marine", "Buoys", 43.6300, -79.3650, 13.5), "legend2": ("street", "Places", 43.6532, -79.3832, 15.5), "legend3": ("topo", "Ways", 43.6532, -79.3832, 13.0)}[what]
+            app.set_base(base)
+            app.map.set_center(*at)
+            app.lg_open()
+            app.lg_pick(tab)
+            GLib.timeout_add(300, lambda: (app.lg_fill(), app.lg_pick(tab), False)[-1])
+        elif what in ("sign", "sign2"):             # a finger on a sign of the sea chart; what the chart knows about it is made up
+            import seamarks
+            buoy, rock = {"x": -79.350219, "y": 43.610697}, {"x": -79.3560, "y": 43.6120}
+            chart = {"cellName": "CA000000", "compilationScale": "25000"}
+            answer = [{"attributes": {**chart, **a}, "geometry": g} for a, g in (
+                ({"objectType": "BOYLAT", "OBJNAM": "T1", "COLOUR": "green", "BOYSHP": "spar (spindle)", "CATLAM": "port-hand lateral mark"}, buoy),
+                ({"objectType": "LIGHTS", "COLOUR": "green", "LITCHR": "flashing", "SIGPER": "4", "SIGGRP": "(1)"}, buoy),
+                ({"objectType": "UWTROC", "WATLEV": "covers and uncovers", "VALSOU": "-0.6"}, rock),
+                ({"objectType": "SOUNDG", "Depth": "8.4"}, {"x": -79.3503, "y": 43.6108}),
+                ({"objectType": "DEPARE", "DRVAL1": "5", "DRVAL2": "10"}, {"rings": [[[-80, 43], [-80, 44], [-79, 44], [-79, 43], [-80, 43]]]}))]
+            seamarks.offline = lambda la, lo, px: seamarks.explain(answer, la, lo, seamarks.AROUND * px, px)
+            app.set_base("marine")
+            app.map.set_center(43.6120, -79.3530, 14.5)
+            at = buoy if what == "sign" else rock
+            GLib.timeout_add(500, lambda: (app.map.on_click(None, 1, *(v + 4 for v in app.map.view().to_px(at["y"], at["x"]))), False)[-1])
+        elif what == "square":                      # a finger on nothing in particular: the grid square has a line around it
+            app.set_base("marine")
+            app.map.set_center(43.6700, -79.4600, 12.2)
+            GLib.timeout_add(500, lambda: (app.map.on_click(None, 1, *app.map.view().to_px(43.6850, -79.4400)), False)[-1])
         elif what == "lanes":                       # made-up ones on a route
             app.set_base("marine")
             r, _err = app.water_route(self.pos, (43.5930, -79.2600), 0.0)
