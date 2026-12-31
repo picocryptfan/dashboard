@@ -2,11 +2,18 @@
 import os
 import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import coast  # noqa: E402
+import radios  # noqa: E402
 import rounds  # noqa: E402
+import schedule  # noqa: E402
 from rounds import Rounds, hops, resting  # noqa: E402
 
 T0 = 1_800_000_000
 ALL = {"ships", "aprs", "aircraft", "sensors", "marine", "js8", "navtex", "channel"}
+
+
+def lines(**every):
+    return {"schedule": {"lines": {k: {"every": m} for k, m in every.items()}}}
 
 
 def run(hours, rest, every, can=ALL, heard=lambda j, s: True, last=None):
@@ -34,8 +41,8 @@ def test_on_land():
 
 
 def test_at_sea():
-    e = hops({"aprs": 15, "aircraft": 15}, "auto", True)
-    assert e == {"marine": 360} and hops({"aprs": 15}, "js8", True)["aprs"] == 15
+    e = hops(lines(aprs=15, aircraft=15), "auto", True)
+    assert e == {"marine": 360} and hops(lines(aprs=15), "js8", True)["aprs"] == 15
     assert run(5, "ships", e, last={"marine": T0})[0] == [(0, "ships")]
 
 
@@ -71,6 +78,7 @@ class App(rounds.RoundsKeys):
         self.run_sdr = lambda a, done: self.did.append(tuple(a))
         self.sdr_start_unit = lambda cmd, state, done, restart=True: self.did.append((state, cmd))
         self.sdr_listen = lambda hz, mode, *a, **k: self.did.append(("listen", hz, mode, k["dev"]))
+        self.home = lambda: (43.65, -79.38)
         self.co_rest, self.co_listen = lambda dev, done: self.did.append(("coast", dev)), lambda: self.did.append("told of new ones")
         self.marine_start = lambda dev, done, minutes: self.did.append(("marine", dev, minutes))
 
@@ -100,16 +108,16 @@ def test_radios():
     a = App((), rig=True)                                   # a transceiver is never sent around
     a.rounds_go("", T0)
     assert not a.did and "none is plugged in" in a.rd_says
-    a = App(("rtlsdr",), rounds_rest="js8", rounds_every={"ships": 0})
+    a = App(("rtlsdr",), rounds_rest="js8", **lines(ships=0))
     a.rounds_go("", T0)
     assert a.did == [("aprs", "rtlsdr")]
-    a = App(("hackrf",), rounds_rest="js8", rounds_every={"ships": 0})
+    a = App(("hackrf",), rounds_rest="js8", **lines(ships=0))
     a.rounds_go("", T0)
     state, cmd = a.did[0]
     assert state.startswith("listen hackrf ") and state.endswith(" usb apps") and "sdr_audio" in cmd, a.did
     a.rounds_go(state, T0 + 20)
     assert len(a.did) == 1 and a.rounds_making()
-    a = App(("rtlsdr",), rounds_rest="channel", rounds_channel={"hz": 156_800_000, "mode": "fm"}, rounds_every={"ships": 0})
+    a = App(("rtlsdr",), rounds_rest="channel", rounds_channel={"hz": 156_800_000, "mode": "fm"}, **lines(ships=0))
     a.rounds_go("", T0)
     assert a.did == [("listen", 156_800_000, "fm", "rtlsdr")]
     a = App()
@@ -119,15 +127,15 @@ def test_radios():
 
 
 def test_navtex():
-    a = App(("rtlsdr",), rounds_rest="navtex", rounds_every={"ships": 0})       # doesn't hear 518 kHz
+    a = App(("rtlsdr",), rounds_rest="navtex", **lines(ships=0))       # doesn't hear 518 kHz
     a.rounds_go("", T0)
     assert a.did == [("aprs", "rtlsdr")]
-    a = App(("malachite",), rounds_rest="navtex", rounds_every={"ships": 0, "marine": 0})
+    a = App(("malachite",), rounds_rest="navtex", **lines(ships=0, marine=0, navtex=0))
     a.rounds_go("", T0)
     assert a.did == [("coast", "malachite")] and "resting on NAVTEX" in a.rd_says, (a.did, a.rd_says)
     a.rounds_go("coast malachite", T0 + 300)
     assert len(a.did) == 1 and a.rounds_making()
-    a = App(("hackrf",), rounds_rest="navtex", rounds_every={"ships": 0, "marine": 0}, coast={"khz": {"navtex": 4_209_500}})      # hears that one, but not 518
+    a = App(("hackrf",), rounds_rest="navtex", **lines(ships=0, marine=0, navtex=0), coast={"khz": {"navtex": 4_209_500}})      # hears that one, but not 518
     a.rounds_go("", T0)
     assert a.did == [("coast", "hackrf")]
     a = App(("malachite",), rounds_rest="navtex")           # still running from before
@@ -136,6 +144,63 @@ def test_navtex():
     a = App(("malachite",), rounds_rest="aprs")             # that one the user started
     a.rounds_go("coast malachite", T0)
     assert not a.did and not a.rounds_making()
+
+
+def test_navtex_at_its_times():
+    was, coast.navtex_near = coast.navtex_near, lambda here, now=None: [(100, "A", 518, "First", "English", 0), (200, "B", 518, "Second", "English", 0)]
+    try:
+        t = coast.next_navtex("A", T0)
+        a = App(("malachite",), rounds_rest="aprs", **lines(ships=0, marine=0, navtex=240))
+        a.vhf_casts = [{"ts": t}]
+        a.rounds_go("", t - 600)
+        assert a.did == [("aprs", "malachite")]
+        a.rounds_go("aprs malachite", t - 20)
+        assert len(a.did) == 1
+        a.rounds_go("aprs malachite", t + 5)
+        assert a.did[-1] == ("coast", "malachite") and a.rounds_making() and "now NAVTEX" in a.rd_says, (a.did, a.rd_says)
+        a.rounds_go("coast malachite", t + 595)
+        a.rounds_go("coast malachite", t + 610)
+        assert len(a.did) == 2, "the second station begins as the first one ends"
+        a.rounds_go("coast malachite", t + 1100)
+        assert len(a.did) == 2
+        a.rounds_go("coast malachite", t + 1205)
+        assert a.did[-1] == ("aprs", "malachite") and len(a.did) == 3
+        b = App(("malachite",), rounds_rest="aprs", **lines(ships=0, marine=0, navtex=240))
+        b.rounds_go("coast malachite", t + 100)                 # the dashboard was restarted in the middle of it
+        assert b.rounds_making() and "told of new ones" in b.did
+        c = App(("malachite",), rounds_rest="aprs", **lines(ships=0, marine=360, navtex=240))
+        c.vhf_casts = []
+        c.rounds_go("", t - 60)
+        assert c.did == [("marine", "malachite", None)], c.did
+        c.rounds_go("marine malachite", t + 20)
+        assert len(c.did) == 1, "not out of the middle of the forecast"
+        c.rounds_go("", t + 200)
+        assert c.did[-1] == ("coast", "malachite"), c.did
+    finally:
+        coast.navtex_near = was
+
+
+def test_a_line_for_another_radio():
+    a = App(rounds_rest="aprs", **lines(marine=0))
+    schedule.choose(a.settings, "ships", radio="hackrf", other="none")
+    a.rounds_go("", T0)
+    assert a.did == [("aprs", "rtlsdr")], "ships are for the HackRF, and it isn't there"
+    a.usb.add("hackrf")
+    a.rounds_go("aprs rtlsdr", T0 + 1000)
+    assert a.did[-1] == ("ships", "hackrf")
+    radios.connected["cx1"] = "Made-up"
+    try:
+        a = App(rounds_rest="aprs", **lines(ships=0))
+        a.vhf_casts = []
+        schedule.choose(a.settings, "marine", radio="cx1")
+        a.usb.add("cx1")
+        a.rounds_go("", T0)
+        assert a.did == [("aprs", "rtlsdr")], "the connected radio does that one"
+        a.usb.remove("cx1")
+        a.rounds_go("aprs rtlsdr", T0 + 1000)
+        assert a.did[-1][0] == "marine", "it is away, so the receiver stands in"
+    finally:
+        radios.connected.clear()
 
 
 def test_after_a_restart():

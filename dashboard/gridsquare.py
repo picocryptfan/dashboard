@@ -40,6 +40,8 @@ import lastheard  # noqa: E402
 import logbook  # noqa: E402
 import nav  # noqa: E402
 import radio  # noqa: E402
+import radios  # noqa: E402
+import schedule  # noqa: E402
 import wx  # noqa: E402
 import wxgrid  # noqa: E402
 from engine import GPS  # noqa: E402
@@ -131,6 +133,7 @@ class Dashboard(Adw.Application, RoundsKeys, TipsKeys, AskPage, AzimuthPage, Dow
         units.use(self.state)
         self.state_saved = json.dumps(self.state)
         self.settings = store.read_json(SETTINGS, {}, precious=True)
+        radios.described(self.settings), schedule.moved(self.settings)
         if self.testing:                    # nor who they are, whom they talked to and what they wrote down
             for k in ("callsign", "contact", "my_park", "boat_name", "boat_call", "boat_mmsi"):
                 self.settings.pop(k, None)

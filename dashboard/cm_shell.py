@@ -21,7 +21,7 @@ from cm_library import ChartLibrary
 from cm_map import ChartMap, css, kids, take
 from cm_radio import ChartRadio
 from cm_tablet import ChartTablet
-from cm_visits import VisitsPage
+from cm_schedule import SchedulePage
 from cm_radios import RadiosPage
 from cm_weather import ChartWeather
 from engine import Compass
@@ -505,6 +505,6 @@ class ChartShell:
 
 def make(Dashboard):
     """The program with its frame. (A function, because gridsquare.py is the main program and can't be imported twice.)"""
-    class ChartDashboard(Connected, VisitsPage, ChartShell, PhoneFrame, ChartMap, RadiosPage, ChartRadio, ChartWeather, ChartAmateur, ChartLibrary, ChartTablet, Dashboard):
+    class ChartDashboard(Connected, SchedulePage, ChartShell, PhoneFrame, ChartMap, RadiosPage, ChartRadio, ChartWeather, ChartAmateur, ChartLibrary, ChartTablet, Dashboard):
         pass
     return ChartDashboard

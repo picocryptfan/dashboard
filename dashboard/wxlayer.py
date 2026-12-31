@@ -229,7 +229,7 @@ class WeatherLayer:
                 left = -math.floor(-down * slant / TILE)
                 x = (np.arange(w // TILE + 2) + 0.5) * TILE
                 y = (np.arange(-1, h // TILE + 1) + 0.5) * TILE
-                much = np.clip((self.amount(amount, v, *np.meshgrid(x - TILE / 2, y + TILE / 2), w, h, rot) - start)
+                much = np.clip((self.amount(amount, v, *np.meshgrid(x - (TILE / 2 if slant else TILE), y + TILE / 2), w, h, rot) - start)
                                / (full - start), 0, 1)
                 part = Gtk.Snapshot()
                 for r, c in np.argwhere(much > 0.04).tolist():

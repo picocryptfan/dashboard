@@ -21,7 +21,7 @@ screen() { part "$1" timeout "$2" tests/offscreen.sh python3 "tests/test_$1.py";
 part here timeout 80 python3 tests/test_here.py &
 # three at a time beside them: there are four processor threads, and with more the time limits would mean nothing
 export OUT; export -f part
-printf '%s\n' forecast hazards tracks sigid sigmarks auto_light backup backup_names mesh_port radios rounds tips lastheard blackbox rocks seamarks sealanes departure newcomer propagation gps motion areas look logic nav_logic anchor \
+printf '%s\n' forecast hazards tracks sigid sigmarks auto_light backup backup_names mesh_port radios schedule navtex_wx rounds tips lastheard blackbox rocks seamarks sealanes departure newcomer propagation gps motion areas look logic nav_logic anchor \
     desk connectors soundfeed radio_sound radio_tab visits visits_whole legend borders mapstate hamlib_connector posfrom onelog logcases falling heard sleepguard busy connect_page ownpage meshcore sources first_touch names names_once update conn_help phonegps coast_radio voice fuel answers dashcam units glide resume chart measure unworked rewind azimuth doppler feeds sdr bigtiles marine_feed towns crashnote malachite malachite_connector books packs libraries players programs world setup gpsfind | xargs -P 3 -I{} bash -c 'part {} timeout 120 tests/no_net.sh python3 tests/test_{}.py'
 wait
 # these two compute for a minute or two with several processes of their own: beside the others they ran out of time on a tablet on battery
@@ -47,7 +47,7 @@ wait
 echo "== held upright"
 export SIZE=800x1224
 TD_TOUR_STATE=map_colours=light TD_TOUR_HAM=1 TD_TOUR_COLD=1 part cupright tour cupright map,weather,amateur &
-TD_TOUR_STATE=map_colours=light TD_TOUR_CX="Everything,visits,visit ask" part cupright2 tour cupright2 receiver,library,tablet &
+TD_TOUR_STATE=map_colours=light TD_TOUR_CX="Everything,visits,visits rest,visit ask" part cupright2 tour cupright2 receiver,library,tablet &
 wait; unset SIZE
 # held upright: no picture wider than that screen, and no page drawn much smaller
 part cupright_fits python3 -c "import glob, struct, re, sys
@@ -63,7 +63,7 @@ export SIZE=360x780 TD_TOUR_STATE=map_colours=light
 TD_TOUR_HAM=1 TD_TOUR_COLD=1 part cphone tour cphone map,weather,amateur,library &
 part cphone2 tour cphone2 receiver,tablet & wait
 TD_TOUR_CHART=search,layers,place,mark,tools,list,plan,anchor,rec,wind,mob,alarm part cphone3 tour cphone3 none &
-TD_TOUR_CX="connect,Everything,own,settings,hold,visits,visit ask" TD_TOUR_PARTS=1 part cphone4 tour cphone4 none & wait
+TD_TOUR_CX="connect,Everything,own,settings,hold,visits,visits rest,visit ask" TD_TOUR_PARTS=1 part cphone4 tour cphone4 none & wait
 TD_TOUR_RADIO=filters,edit,receivers,typed part cphone5 tour cphone5 none &
 part cphone6 tour cphone6 none "street;43.6532,-79.3832;43.7615,-79.4111;8;2" & wait
 unset SIZE TD_TOUR_STATE

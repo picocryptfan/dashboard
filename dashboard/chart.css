@@ -309,6 +309,8 @@ window.cm { --window-bg-color:var(--sheet); --window-fg-color:var(--ink); --view
 .middle { border-left:1px solid var(--edge); border-right:1px solid var(--edge); }
 .cm .freq-table { background:none; }
 .cm .freq-table > row { padding:0; border-bottom:1px solid var(--rule); background:none; border-radius:0; } .cm .freq-table > row:selected { background:var(--fill); color:var(--on-fill); }
+.cm .near-row.chosen { background:var(--fill); } .cm .near-row.chosen label { color:var(--on-fill); } .cm .near-row .quiet { opacity:.55; }
+.cm .tight .near-row { min-height:38px; } .upright .tight .near-row { min-height:44px; }
 .cm .near-row { background:none; color:var(--ink); min-height:42px; padding:0; border-bottom:1px solid var(--rule); } .cm .near-row:active { background:var(--fill); color:var(--on-fill); }
 /* a radio of a connector (cm_connect.py): the held key, Stop in the strip, what stands beside, the list to connect from */
 .hold-key { min-height:62px; background:var(--field); color:var(--ink); border:2px solid var(--ink); }

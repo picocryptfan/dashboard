@@ -209,5 +209,9 @@ class Listener:
         if hz and self.reached and self.gone() in (None, "stopped") and not self.radio.sending and self.at():
             self.radio.tune(int(hz), mode or None)
 
+    def at_hz(self):
+        """The channel it went to last, in Hz, or None."""
+        return ml.ALL[self.reached] * 1e6 if self.reached else None
+
     def at(self):
         return abs((self.radio.state.get("hz") or 0) - ml.ALL[self.reached] * 1e6) <= AWAY_HZ

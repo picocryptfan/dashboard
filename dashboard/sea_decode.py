@@ -15,9 +15,10 @@ from scipy import signal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import store                            # noqa: E402
 FOLDER = os.path.expanduser("~/.cache/gridsquare/coast-radio")
 EACH_S = 1                      # how often now.json is written
-KEEP = {"navtex": (14 * 86400, 300), "fax": (7 * 86400, 60)}         # s, and how many
+KEEP = {"navtex": (1, 2000), "fax": (0.5, 200)}          # so much of the days that were chosen, and how many at most: a chart is a big picture
 
 
 class Even:
@@ -61,8 +62,10 @@ def listing(folder=FOLDER):
     return sorted(out, key=lambda m: -m.get("at", 0))
 
 
-def tidy(folder, now):
-    for kind, (age, most) in KEEP.items():
+def tidy(folder, now, days=None):
+    days = days or store.report_days()
+    for kind, (part, most) in KEEP.items():
+        age = days * part * 86400
         for i, m in enumerate(m for m in listing(folder) if m["kind"] == kind):
             if i >= most or now - m["at"] > age:
                 for end in (".json", ".png"):

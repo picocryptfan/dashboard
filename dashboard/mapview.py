@@ -17,6 +17,7 @@ import lastheard
 import radio
 import satellite
 import units
+import wxheard
 import wxlayer
 from engine import Renderer, View
 from geo import destination, from_grid, to_grid
@@ -179,7 +180,7 @@ class MapArea(Gtk.DrawingArea):
         scroll = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.VERTICAL)
         scroll.connect("scroll", self.on_scroll)
         self.add_controller(scroll)
-        self.weather = wxlayer.WeatherLayer(app.forecast)
+        self.weather = wxlayer.WeatherLayer(wxheard.Heard(app.forecast, app.vhf_on_map, lambda: getattr(app, "vhf_issues", None)))
         self.ticker = None
         self.glide = Glide(self)
         self.tails = {}             # "path", "rec": (its points, how many of them are in the picture on top)
@@ -1222,8 +1223,9 @@ class MapArea(Gtk.DrawingArea):
         kind = self.weather.kind
         for a in self.app.vhf_on_map(kind, self.weather.shown_time()):
             val = a["value"]
+            falls = kind in ("rain", "snow")
             gust = a["report"].get("gust") if kind == "gust" else None
-            col = wxlayer.colour(kind, val["to"] if kind == "waves" else (gust or val["to"]) * 1.852)
+            col = (0.25, 0.45, 0.75) if falls else wxlayer.colour(kind, val["to"] if kind == "waves" else (gust or val["to"]) * 1.852)
             for ring in a["rings"]:
                 for i, p in enumerate(ring):
                     (cr.line_to if i else cr.move_to)(*v.to_px(*p))
@@ -1239,6 +1241,9 @@ class MapArea(Gtk.DrawingArea):
             if not self.onscreen(v, x, y):
                 continue
             self.hits.append((x, y, "vhf", a))
+            if falls:
+                self.text(cr, x + 6, y + 5, "Snow and rain" if val["snow"] and val["rain"] else "Snow" if val["snow"] else "Rain", (0.1, 0.1, 0.15), 14)
+                continue
             if val.get("dir") is not None:
                 self.arrow(cr, x, y, val["dir"] + 180, 17, col, "ship")
             lo = val["m"] if kind == "waves" else val["kn"]

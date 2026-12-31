@@ -205,15 +205,18 @@ def paint_hours_ahead(cr, w, h, hours, now=None):
     now = now or time.time()
     ink, ink2 = look.rgb("ink"), look.rgb("ink2")
     left, right = 18, 18                                # half the slider's grip and the scale's own edge
-    first = math.ceil(now / 3600)
+    first, wide = math.ceil(now / 3600), (w - left - right) / hours      # px for an hour
+    named = next((n for n in (6, 12) if n * wide >= 26), 24)            # so many hours between two words; with a week on a phone only the days
     for k in range(first, int(now / 3600 + hours) + 1):
         t = time.localtime(k * 3600)
         x = left + (k * 3600 - now) / 3600 / hours * (w - left - right)
-        big = t.tm_hour % 6 == 0
+        big = t.tm_hour % named == 0
+        if not big and (wide < 4 and t.tm_hour % 6 or wide < 1.5):
+            continue
         cr.set_source_rgba(*(ink if big else ink2), 1 if big else 0.6)
         cr.rectangle(round(x), 0, 1.5 if big else 1, 9 if big else 5)
         cr.fill()
-        if big and x < w - 14:
+        if big and x < w - 14 and (named < 24 or 24 * wide >= 34 or t.tm_yday % 2 == 0):        # every second day, where not all of them fit
             write(cr, time.strftime("%a", t) if t.tm_hour == 0 else f"{t.tm_hour:02d}", x, h - 2, ink if t.tm_hour == 0 else ink2, 14, t.tm_hour == 0)
 
 

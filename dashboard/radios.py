@@ -23,8 +23,10 @@ ASKS = ("listen", "bands")                  # where "ask me each time" makes sen
 MODES = {"fm": ("FM",), "am": ("AM",), "wbfm": ("WFM", "FM"), "usb": ("USB",), "lsb": ("LSB",)}       # ours -> Hamlib's
 JOB_HZ = {"ships": 162e6, "aprs": 144.39e6, "aircraft": 1090e6, "sensors": 433.92e6, "acars": 131e6, "vdl2": 136.9e6}
 MARINE_HZ = 161.75e6                        # the Coast Guard's broadcast is within 0.3 MHz of it
-ANTENNAS = [("all", "Any"), ("hf", "Shortwave"), ("vhf", "VHF and UHF"), ("own", "Own range")]
-REACH = {"hf": (0, 30), "vhf": (30, 6000)}  # MHz
+# what an antenna is made for, MHz. "all": nothing was said, so nothing is kept from this radio, but one that is known to fit comes first
+ANTENNAS = [("all", "Not said"), ("hf", "Shortwave"), ("vhf", "VHF and UHF"), ("ham", "2 m and 70 cm"), ("marine", "Marine VHF"), ("air", "Airband"), ("adsb", "Aircraft, 1090 MHz"), ("wide", "Wideband (discone)")]
+REACH = {"hf": [(0, 30)], "vhf": [(30, 6000)], "ham": [(136, 174), (400, 480)], "marine": [(155, 163)], "air": [(108, 137)], "adsb": [(960, 1220)], "wide": [(25, 1300)]}
+MOST = 4                                    # ranges of one antenna
 OWN = {"rtlsdr": [(24, 1766)], "hackrf": [(1, 6000)], "malachite": [(0.01, 380), (404, 2000)]}        # what the radio itself has, MHz
 MALACHITE_JOBS = ("ships", "aprs", "sonde", "digital")          # its raw signal is too narrow for the others
 
@@ -34,11 +36,11 @@ def named(r):
 
 
 def the(r):
-    return "the transceiver" if r == "rig" else f"the {named(r)}"
+    return "the transceiver" if r == "rig" else connected[r] if r in connected else f"the {named(r)}"         # a radio with a name of its own needs no "the"
 
 
 def The(r):
-    return "T" + the(r)[1:]
+    return the(r)[:1].upper() + the(r)[1:]
 
 
 def who(task):
@@ -59,14 +61,51 @@ def choice(settings, task):
     return c if c == "auto" or c in who(task) or c == "ask" and task in ASKS else "auto"
 
 
+def good(ranges):
+    """Only those that are ranges, in order."""
+    return sorted((lo, hi) for lo, hi in ranges or () if all(isinstance(x, (int, float)) for x in (lo, hi)) and 0 <= lo < hi)[:MOST]
+
+
+def antennas(settings):
+    """[(id, name, ranges or None)]: the usual ones, then those the user described."""
+    return [(k, name, REACH.get(k)) for k, name in ANTENNAS] + [(a["id"], a.get("name") or "Antenna", good(a.get("ranges")) or None) for a in settings.get("my_antennas") or [] if a.get("id")]
+
+
 def antenna(settings, r):
-    """(kind, (lowest, highest) MHz or None) of the antenna on this radio, as the user set it."""
+    """(id, [(lowest, highest)] MHz or None) of the antenna on this radio, as the user set it."""
     a = (settings.get("antennas") or {}).get(r) or {}
     kind = a.get("kind", "all")
-    if kind == "own":
-        lo, hi = a.get("lo") or 0, a.get("hi") or 0
-        return kind, (lo, hi) if 0 <= lo < hi else None
-    return kind, REACH.get(kind)
+    if kind == "own":                       # until January 2027 a radio had one range of its own; see described()
+        return kind, good([(a.get("lo") or 0, a.get("hi") or 0)]) or None
+    return next(((k, ranges) for k, _n, ranges in antennas(settings) if k == kind), ("all", None))
+
+
+def described(settings):
+    """The ranges that were typed for one radio become antennas with a name. True if there were any."""
+    some = False
+    for a in (settings.get("antennas") or {}).values():
+        if a.get("kind") == "own":
+            had, some = good([(a.pop("lo", 0) or 0, a.pop("hi", 0) or 0)]), True
+            a["kind"] = keep_antenna(settings, f"{had[0][0]:g} to {had[0][1]:g} MHz", had) if had else "all"
+    return some
+
+
+def keep_antenna(settings, name, ranges, which=None):
+    """A new antenna, or another description of one of the user's. Gives its id."""
+    mine = settings.setdefault("my_antennas", [])
+    a = next((a for a in mine if a["id"] == which), None)
+    if not a:
+        a = {"id": next(i for n in range(1, 999) if (i := f"a{n}") not in {x["id"] for x in mine})}
+        mine.append(a)
+    a.update(name=name.strip()[:40] or "Antenna", ranges=[list(x) for x in good(ranges)])
+    return a["id"]
+
+
+def drop_antenna(settings, which):
+    settings["my_antennas"] = [a for a in settings.get("my_antennas") or [] if a["id"] != which]
+    for a in (settings.get("antennas") or {}).values():
+        if a.get("kind") == which:
+            a["kind"] = "all"
 
 
 def reach(settings, r, own=None):
@@ -74,11 +113,31 @@ def reach(settings, r, own=None):
     has, ant = own or OWN.get(r), antenna(settings, r)[1]
     if not ant:
         return has
-    return [(max(lo, ant[0]), min(hi, ant[1])) for lo, hi in has or [ant] if max(lo, ant[0]) < min(hi, ant[1])]
+    return [(max(lo, a), min(hi, b)) for a, b in ant for lo, hi in has or [(a, b)] if max(lo, a) < min(hi, b)]
 
 
 def hears(ranges, hz):
     return ranges is None or any(lo <= hz / 1e6 <= hi for lo, hi in ranges)
+
+
+def fits(settings, r, hz):
+    """How well the antenna on this radio is made for hz: the smaller, the better. 1 and more: it was made for that and little else; None: nothing is known."""
+    ant = antenna(settings, r)[1]
+    some = [hi / max(lo, 0.1) for lo, hi in ant or () if lo <= hz / 1e6 <= hi]
+    return min(some) if some else None
+
+
+def recommend(settings, can, hz):
+    """(radio, why) for something it does by itself: the one whose antenna is made for it; then a receiver, so that a radio that somebody talks with stays free."""
+    if not can:
+        return None, ""
+    def order(r):
+        f = fits(settings, r, hz)
+        return f is None, 0 if r in SDR else 1 if r in connected else 2, f or 0, list(can).index(r)
+    r = min(can, key=order)
+    if fits(settings, r, hz):
+        return r, "its antenna is made for this"
+    return r, "the only one here that can" if len(can) == 1 else "a receiver, so the radio you talk with stays free" if r in SDR and any(x not in SDR for x in can) else "nothing is said about its antenna"
 
 
 def options(task):

@@ -686,8 +686,7 @@ class Connected:
         radios.senders.update(r for r, (_n, s, _f) in now.items() if s)
         radios.flat.clear()
         radios.flat.update(r for r, (_n, _s, f) in now.items() if f)
-        clear(self.ra_have_box)
-        self.ra_have_box.append(self.ra_have())
+        self.ra_have_new()
         new = self.radio_choices()
         clear(self.radio_box)
         for w in kids(new):
@@ -725,11 +724,11 @@ class Connected:
     def do_shutdown(self):
         """The radios first: nothing may go on sending."""
         if hasattr(self, "conn"):
-            if self.vhf_feed:                   # the radio goes back to where it was
+            if self.vs_trip:                    # the radio goes back to where it was
+                steady(self.vs_end_now)()
+            if self.vhf_feed:
                 self.vhf_feed.stop()
                 self.vhf_feed.thread.join(1)
-            elif self.vs_trip:
-                steady(self.vs_end_now)()
             steady(self.cx_sound.end)()
             steady(self.conn.end)()
         super().do_shutdown()

@@ -40,7 +40,7 @@ class App(visits.VisitsKeys):
         self.r = self.conn.radios[self.k]
         radios.connected[f"cx{self.k}"] = "Made-up radio"
         self.vs_begin()
-        self.settings["visits"] = {self.r.found.key: {**visits.FIRST, "on": True, "marine": 0, "navtex": 0, **chosen}}
+        self.settings.update(visits={self.r.found.key: {**visits.FIRST, "on": True, **chosen}}, schedule={"lines": {k: {"every": 0} for k in visits.FETCHES}})
         self.until(lambda: self.r.status == "running" and self.r.state.get("hz"), 10)
         self.home_at = self.r.state["hz"], self.r.state["mode"]
 
@@ -79,6 +79,12 @@ class App(visits.VisitsKeys):
     def vs_show(self):
         pass
 
+    def rounds_making(self):
+        return False
+
+    def rounds_heard(self, kind, since):
+        return True
+
     def co_listen(self):
         pass
 
@@ -100,9 +106,8 @@ def test_navtex_with_a_real_program():
     a = App()
     try:
         now = time.time()
-        a.vs_notice(a.k, a.r, {"id": "x", "kind": "navtex", "name": "NAVTEX from First", "hz": 517_000, "start": now, "end": now + 5}, now, 1)
-        a.vs_trip["end"] = now + 5
-        a.until(lambda: a.r.state["hz"] == 517_000 and a.r.state["mode"] == "USB" and a.vs_trip.get("there"), 8)
+        a.vs_notice(a.k, a.r, [{"id": "x", "kind": "navtex", "name": "NAVTEX from First", "hz": 518_000, "start": now, "end": now + 5}], now, 1)
+        a.until(lambda: a.r.state["hz"] == 517_000 and a.r.state["mode"] == "USB", 8)
         a.until(lambda: a.loud > 5, 5)
         assert a.co_feed and os.path.isdir(a.co_folder)
         a.vs_tick(now + 3)
@@ -120,7 +125,7 @@ def test_the_forecast_with_a_real_program():
     a = App()
     try:
         now = time.time()
-        a.vs_notice(a.k, a.r, {"id": "x", "kind": "marine", "name": "the marine forecast", "hz": 161_750_000, "start": now, "end": now + 900}, now, 1)
+        a.vs_notice(a.k, a.r, [{"id": "x", "kind": "marine", "name": "the marine forecast", "hz": 161_750_000, "start": now, "end": now + 900}], now, 1)
         a.until(lambda: any(161e6 < h < 162.1e6 for h in a.states), 8)
         a.until(lambda: a.vhf_feed.over(), 25)
         a.vs_tick(now + 20)

@@ -414,7 +414,7 @@ class SdrPage(SdrTools):
         # ---------------- devices & receiver job
         self.sdr_devs = L("", "body")
         self.radio_box = self.radio_choices()
-        self.sdr_job = toggle_group([JOBS[0], ("rounds", "Rounds"), *JOBS[1:]], None, self.on_job_pick)
+        self.sdr_job = toggle_group([JOBS[0], ("rounds", "Scheduled"), *JOBS[1:]], None, self.on_job_pick)
         self.rounds_box = self.rounds_choices()
         GLib.timeout_add_seconds(10, steady(self.rounds_tick))
         GLib.timeout_add_seconds(10, steady(self.tips_tick))
@@ -623,7 +623,7 @@ class SdrPage(SdrTools):
     def on_sdr_job(self, job):
         if job == "off" and self.rounds_making():           # Stop, while the user wasn't using the receiver: that means the rounds
             self.rounds_set(False)
-            self.toast("The rounds are off.")
+            self.toast("The receiver doesn't follow the schedule any more.")
         dev = "auto" if job == "off" else self.radio_for("follow", job=job)
         if not dev:
             self.sdr_no_dev(self.sdr_job_lbl)

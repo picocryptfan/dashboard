@@ -474,17 +474,16 @@ class Tour:
             app.go_page("radios")
             app.ra_pick.set_active_name("connect")
             app.ra_fill_connect()
-        elif a in ("visits", "visit ask", "visit notice"):         # scheduled frequencies: the page, the question, the notice before leaving
+        elif a in ("visits", "visits rest", "visit ask", "visit notice"):         # scheduled frequencies: the page, the question, the notice before leaving
             k, r = max(app.conn.radios.items())
             app.go_page("radios")
             if a == "visit ask":
                 app.vs_question(k, r)
             else:
-                app.vs_choose(r, on=True, navtex=240)
-                app.ra_pick.set_active_name("visits")
-                app.vs_fill()
+                app.vs_choose(r, on=True)
+                app.ra_pick.set_active_name("rest" if a == "visits rest" else "times")
                 if a == "visit notice":
-                    app.vs_fetch_now(k, r)
+                    app.vs_fetch_now(k, r, "marine")
         elif a in ("who", "have"):
             app.go_page("radios")
             app.ra_pick.set_active_name(a)
@@ -809,7 +808,12 @@ class Tour:
             app.settings["rounds_on"] = True
             app.go_page("radios")
             app.ra_pick.set_active_name("have")
-        elif a in ("receivers who", "receivers rounds", "receivers tips", "receivers short"):
+        elif a == "receivers antenna":
+            app.ra_pick.set_active_name("have")
+            radios.keep_antenna(app.settings, "Whip on the roof", [(144, 148), (420, 450)])
+            app.ra_have_new()
+            app.an_edit("a1")
+        elif a in ("receivers who", "receivers times", "receivers rest", "receivers short"):
             app.go_page("radios")
             app.ra_pick.set_active_name(a.split()[1])
         elif a == "settings":
@@ -853,7 +857,7 @@ class Tour:
         steps += [("map", base, place) for base in BASES if base in only
                   for place in points(env("TD_TOUR_PLACES") or PLACES)]
         if env("TD_TOUR_RADIO"):
-            steps += [("radio", k, None) for k in ("filters", "sound", "edit", "digits", "receivers", "receivers who", "receivers rounds", "receivers tips", "receivers short", "settings", "typed", "rewind", "rewound", "mark", "mark unknown", "mark name") if env("TD_TOUR_RADIO") == "1" or k.split()[0] in env("TD_TOUR_RADIO").split(",")]
+            steps += [("radio", k, None) for k in ("filters", "sound", "edit", "digits", "receivers", "receivers who", "receivers times", "receivers rest", "receivers antenna", "receivers short", "settings", "typed", "rewind", "rewound", "mark", "mark unknown", "mark name") if env("TD_TOUR_RADIO") == "1" or k.split()[0] in env("TD_TOUR_RADIO").split(",")]
         if env("TD_TOUR_CX") and "load" in env("TD_TOUR_CX"):
             base, a, b, mult, shots = env("TD_TOUR_NAV").split(";")
             steps += [("navsetup", base, points(f"{a};{b}")), ("navstart", int(mult), None)]
@@ -915,6 +919,9 @@ class Tour:
             return False
         kind, a, b = self.steps[self.n]
         self.n += 1
+        left = app.win.get_visible_dialog() if hasattr(app.win, "get_visible_dialog") else None
+        if left:                                # a question of the step before: nobody answers it here, and it would cover every picture that follows
+            left.force_close()
         if self.freezes:
             self.freezes.what = f"{kind} {a} {b if isinstance(b, (int, float, str)) else ''}"
         if kind == "taps":

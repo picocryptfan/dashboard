@@ -18,6 +18,7 @@ from gi.repository import Gtk
 import marine_listen
 import radios
 import marine_radio
+import navtex_wx
 import sdr_jobs
 import store
 from geo import compass_point
@@ -158,18 +159,24 @@ class VhfWeather:
     def vhf_load(self):
         """Look for news from the listener. True if something changed."""
         found = {}
-        for p in glob.glob(f"{FOLDER}/2*.json"):
+        for p in glob.glob(f"{FOLDER}/2*.json") + self.vhf_written():
             try:
                 found[p] = os.stat(p).st_mtime_ns
             except OSError:
                 pass
         if found == self.vhf_seen:
             return False
-        self.vhf_seen, casts = found, []
+        self.vhf_seen, casts, written = found, [], []
         for p in sorted(found, reverse=True):
             try:
                 with open(p) as f:
                     d = json.load(f)
+                if d.get("kind") == "navtex":
+                    got = navtex_wx.read(d["text"], d["at"])
+                    if got:
+                        c = {"path": p[:-5], "ts": d["at"], "channel": "NAVTEX", "mhz": d["hz"] / 1e6, "written": True}
+                        written.append((got[0], got[1], [dict(r, cast=c) for r in got[2]]))
+                    continue
                 d["reports"] = [marine_radio.unpack(r) for r in d["reports"]]
                 casts.append(dict(d, path=p[:-5]))
             except (OSError, ValueError, KeyError, TypeError):
@@ -178,8 +185,13 @@ class VhfWeather:
             for c in casts:
                 if not c.get("done") and os.path.exists(c["path"] + ".raw"):        # cut off: have it finished
                     subprocess.Popen(marine_listen.writer_command(c["path"]), stderr=subprocess.DEVNULL)
-        self.vhf_casts, self.vhf_issues = casts, issues(casts)
+        self.vhf_casts, self.vhf_issues = casts, sorted(issues(casts) + written, key=lambda x: -x[0])       # a new list each time: the map looks at that
         return True
+
+    def vhf_written(self):
+        """The forecasts among the NAVTEX messages of the last days (cm_coast.py)."""
+        folder, first = getattr(self, "co_folder", None), time.strftime("%Y%m%d", time.gmtime(time.time() - 4 * 86400))
+        return [p for p in glob.glob(f"{folder}/2*-navtex*.json") if os.path.basename(p) >= first] if folder else []
 
     def refresh_vhf(self):
         """Called every few seconds while the Weather page is open."""
@@ -308,20 +320,24 @@ class VhfWeather:
     # ---------------- on the map
     def vhf_on_map(self, kind, ts):
         """The areas to draw at time ts: [{zone, part, rings, lat, lon, value, sure, report, cast}], the newest
-        forecast of each. Only what was clearly heard, and only as long as the forecast lasts."""
-        waves = kind == "waves"
-        if kind not in ("wind", "gust", "waves"):
+        forecast of each. Only what was clearly heard, and only as long as the forecast lasts. Rain and snow: only NAVTEX says from when to when."""
+        waves, falls = kind == "waves", kind in ("rain", "snow")
+        if not falls and kind not in ("wind", "gust", "waves"):
             return []
+        what = "sky" if falls else "seas" if waves else "wind"
         out, had = [], set()
         for issued, until, reports in self.vhf_issues:
             if not issued - 3600 <= ts < until:
                 continue
             for r in reports:
                 key = r["zone"], r["part"]
-                if not r["zone"] or key in had or not r["seas" if waves else "wind"]:
+                if not r["zone"] or key in had or not r.get(what) and not (falls and r.get("sky") is not None and r["wind"]):
                     continue
                 had.add(key)                    # a newer forecast that isn't clear must not leave the older one there
-                value = marine_radio.at(r["seas" if waves else "wind"], datetime.fromtimestamp(ts))
+                when = datetime.fromtimestamp(ts)
+                value = navtex_wx.falls(r["sky"], when) if falls else marine_radio.at(r[what], when)
+                if falls and value and kind == "snow" and not value["snow"]:
+                    value = None
                 shape = self.vhf_zones.get(*key)
                 if value and shape:
                     out.append({"zone": r["zone"], "part": r["part"], "rings": shape[0], "lat": shape[1][0],
@@ -356,13 +372,18 @@ def clip_argv(base, start, end):
 def card_lines(a):
     """(title, lines) for the card of a tapped area."""
     r, c = a["report"], a["cast"]
-    lines = [f"Now shown: <b>{esc(value_text(a['value'], 'm' in a['value']))}</b>"
+    lines = [f"Now shown: <b>{esc(a['value']['text'] if 'text' in a['value'] else value_text(a['value'], 'm' in a['value']))}</b>"
              + (f" · gusts {r['gust']} kn" if r.get("gust") else "")]
     lines += [warn(f"<b>{esc(w.capitalize())}</b>") for w in r["warnings"]]
     if r["wind"]:
         lines.append("Wind " + esc(steps_text(r["wind"])))
     if r["seas"]:
         lines.append("Seas " + esc(steps_text(r["seas"], True)))
+    if r.get("sky"):
+        lines.append("Visibility and weather: " + esc("; ".join(f"{t0:%a %H:%M} to {t1:%a %H:%M} {v['text']}" for t0, t1, v in r["sky"])))
+    if c.get("written"):
+        lines.append(f"{'Received whole' if r['sure'] else 'Some letters are missing'} · NAVTEX ({c['mhz'] * 1000:g} kHz), {ago(c['ts'])}. The message is under Weather, Coast radio.")
+        return f"{esc(a['zone'])}" + (f"  <span alpha='55%'>{esc(a['part'])}</span>" if a["part"] else ""), lines
     lines.append(f"{esc(trust_text(r))} · {c['channel']} ({c['mhz']:.3f} MHz), {ago(c['ts'])}. "
                  "The words and the recording are on the Weather page.")
     return f"{esc(a['zone'])}" + (f"  <span alpha='55%'>{esc(a['part'])}</span>" if a["part"] else ""), lines

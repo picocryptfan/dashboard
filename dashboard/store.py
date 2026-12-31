@@ -12,6 +12,12 @@ UA = "TruckDashboard/1.0 (personal ham radio tablet; low volume)"     # sent to 
 READONLY = bool(os.environ.get("TD_TOUR"))
 
 
+def report_days(default=14):
+    """So many days what was heard by radio is kept, as chosen. Also asked by the programs that write it, which have no window."""
+    d = (read_json(os.path.expanduser("~/.config/truck-dashboard.json"), {}) or {}).get("report_days")
+    return d if isinstance(d, int) and 1 <= d <= 366 else default
+
+
 def read_json(path, default=None, precious=False):
     """The file's contents, or `default`. precious=True: a damaged file is kept as .unreadable, not overwritten."""
     try:

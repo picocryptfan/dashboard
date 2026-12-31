@@ -43,7 +43,7 @@ MODELS = f"{HERE}/models"
 RATE = 16000
 MINUTES = 12                            # long enough to hear most broadcasts twice
 SILENT = 20         # s without any sound data: the receiver hangs
-KEEP = 12                               # broadcasts on disk
+KEEP = 12                               # so many broadcasts stay however old they are; more for as many days as chosen
 CHANNELS = {"21B": 161.650, "23B": 161.750, "25B": 161.850, "28B": 162.000, "83B": 161.775}
 CHANNELS_WEST = {"WX1": 162.550, "WX2": 162.400, "WX3": 162.475}         # the west coast sends on these too
 ALL = {**CHANNELS, **CHANNELS_WEST}
@@ -338,8 +338,11 @@ def keep_sound(base, info):
         info["sound"] = os.path.basename(base) + ".opus"
 
 
-def tidy(folder):
+def tidy(folder, days=None):
+    first = time.strftime("%Y%m%d-%H%M%S", time.localtime(time.time() - (days or store.report_days()) * 86400))
     for old in sorted(glob.glob(f"{folder}/2*.json"))[:-KEEP]:
+        if os.path.basename(old) >= first:
+            break
         for f in glob.glob(glob.escape(old[:-5]) + ".*"):
             os.unlink(f)
 

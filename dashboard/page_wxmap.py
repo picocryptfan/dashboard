@@ -10,7 +10,6 @@ import wxreports
 from geo import compass_point
 from ui import L, ago, button, dropdown, face, hbox, icon_button, steady, toggle_group, vbox
 
-HOURS = 48
 PLAY_SPEED = 3.0            # forecast hours per second
 
 
@@ -30,9 +29,9 @@ class WeatherMap:
         source.set_tooltip_text("Whose forecast")
         close = icon_button("close", "Close the weather map", "pill")
         close.connect("clicked", lambda *_: self.wx_btn.set_active(False))
-        self.wx_play = icon_button("play_arrow-fill", "Play the next two days", "pill")
+        self.wx_play = icon_button("play_arrow-fill", "Play the forecast", "pill")
         self.wx_play.connect("clicked", lambda *_: self.play_weather(not self.wx_playing))
-        self.wx_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, HOURS, 0.25)
+        self.wx_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, self.forecast.days * 24, 0.25)
         self.wx_scale.set_draw_value(False)
         self.wx_scale.set_hexpand(True)
         self.wx_scale.set_size_request(-1, 44)
@@ -110,8 +109,18 @@ class WeatherMap:
         else:
             self.map.show_again()
 
+    def set_wx_days(self, days):
+        """More or fewer days are saved ahead from now on; what is missing is fetched the next time there is internet."""
+        self.settings["wx_days"] = days
+        self.save_settings()
+        self.wx_scale.set_range(0, days * 24)
+        self.map.queue_draw()
+        if hasattr(self, "cm_wx_hours"):
+            self.cm_wx_hours.queue_draw()
+        self.forecast.wake.set()
+
     def play_weather(self, on):
-        if on and self.wx_scale.get_value() > HOURS - 1:
+        if on and self.wx_scale.get_value() > self.forecast.days * 24 - 1:
             self.wx_scale.set_value(0)
         self.wx_playing = self.map.weather.playing = on
         face(self.wx_play, icon="pause-fill" if on else "play_arrow-fill")
@@ -122,8 +131,8 @@ class WeatherMap:
         if self.wx_playing and self.wx_waited > 0.045:      # new colours 20 times a second
             h = self.wx_scale.get_value() + min(self.wx_waited, 0.3) * PLAY_SPEED
             self.wx_waited = 0.0
-            self.wx_scale.set_value(min(h, HOURS))
-            if h >= HOURS:
+            self.wx_scale.set_value(min(h, self.forecast.days * 24))
+            if h >= self.forecast.days * 24:
                 self.play_weather(False)
 
     # ---------------- texts
@@ -152,8 +161,14 @@ class WeatherMap:
             note = f"{m[4] if self.wx_kind() == 'waves' else m[1]}, by Open-Meteo.com · updated {ago(area.fetched)}"
             if area.model != want:
                 note = f"{wxgrid.MODELS[want][0]}: {self.forecast.status or 'not saved for this place'} · showing {m[0]}"
-        if self.vhf_on_map(self.wx_kind(), t):
-            note += " · outlined: heard on VHF"
+        heard = self.vhf_on_map(self.wx_kind(), t)
+        if heard:
+            when = ago(max(a["cast"]["ts"] for a in heard))
+            if self.map.weather.forecast.used:              # beyond what is saved from the internet
+                ended = f"saved forecast ends {time.strftime('%a %H:%M', time.localtime(area.times[-1]))}" if area else "none saved here"
+                note = f"Heard by radio {when}" + (", amount not said" if self.wx_kind() in ("rain", "snow") else "") + f" · {ended}"
+            else:
+                note += f" · outlined: heard by radio {when}"
         if self.wx_note.get_text() != note:
             self.wx_note.set_text(note)
         return True

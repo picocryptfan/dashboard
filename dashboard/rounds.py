@@ -6,6 +6,7 @@ import time
 from gi.repository import GLib
 
 import radios
+import schedule
 import sdr_banks
 import sdr_jobs
 import store
@@ -14,9 +15,7 @@ from coast import navtex_hz
 from ui import L, toggle_group, vbox
 
 STAY = {"ships": 120, "aprs": 180, "aircraft": 40, "sensors": 90, "marine": 15 * 60}        # s; the forecast ends by itself
-EVERY = {"ships": 15, "aprs": 0, "aircraft": 0, "sensors": 0, "marine": 360}                # min, 0: never
-HOPS = [("ships", "Ships"), ("aprs", "APRS"), ("aircraft", "Aircraft, for a moment"), ("sensors", "Weather sensors"),
-        ("marine", "Marine forecast")]
+HOPS = ("ships", "aprs", "aircraft", "sensors", "marine")                   # how often: schedule.py
 RESTS = [("auto", "Auto"), ("aprs", "APRS"), ("ships", "Ships"), ("aircraft", "Aircraft"), ("js8", "JS8"), ("navtex", "NAVTEX"), ("channel", "Channel")]
 SAYS = {"ships": "ships", "aprs": "APRS", "aircraft": "aircraft", "sensors": "sensors", "marine": "the marine forecast", "js8": "JS8", "navtex": "NAVTEX", "channel": "your channel"}
 REST_S = 180                    # the resting place gets at least this between two hops
@@ -27,17 +26,24 @@ JS8 = 14_078_000, 7_078_000     # by day, by night
 class Rounds:
     """Where the receiver should be. Knows nothing of radios or the screen."""
     def __init__(self, last=None):
-        self.at, self.hop, self.since = None, False, 0
+        self.at, self.hop, self.since, self.until = None, False, 0, None       # until: a station that is on the air at its own time
         self.last, self.empty = dict(last or {}), {}        # when each hop was last done; how often in a row nothing was heard
 
-    def go(self, now, job, hop=False):
-        self.at, self.hop, self.since = job, hop, now
+    def go(self, now, job, hop=False, until=None):
+        self.at, self.hop, self.since, self.until = job, hop, now, until
         return job
 
-    def next(self, now, rest, every, can, gone=False, heard=lambda job, since: True):
-        """rest: a job or None; every: {job: minutes}; can: jobs a receiver is there for; gone: the job has ended by itself."""
+    def next(self, now, rest, every, can, gone=False, heard=lambda job, since: True, timed=None):
+        """rest: a job or None; every: {job: minutes}; can: jobs a receiver is there for; gone: the job has ended by itself.
+        timed: (job, end) of a station that is on the air now: it doesn't wait, so the receiver goes there at once, except out of the middle of a forecast."""
+        if timed and timed[0] in can and timed[0] != rest and self.at != timed[0] and (self.at != "marine" or gone):
+            if self.hop:
+                self.last[self.at] = now
+            return self.go(now, timed[0], True, timed[1])
         if self.hop:
-            if self.at in can and not gone and now - self.since < STAY[self.at]:
+            if self.until and timed and timed[0] == self.at:
+                self.until = timed[1]                       # the next station begins as this one ends
+            if self.at in can and not gone and (now < self.until if self.until else now - self.since < STAY[self.at]):
                 return self.at
             self.last[self.at] = now
             # where nothing is heard (no ships inland) it looks less and less often
@@ -61,9 +67,9 @@ def resting(want, sea, can):
     return next((j for j in ((want,) if want != "auto" else ()) + auto if j in can), None)
 
 
-def hops(every, want, sea):
-    """On the water, resting on ships, it leaves them only for the forecast."""
-    e = {**EVERY, **(every or {})}
+def hops(settings, want, sea):
+    """{job: minutes}. On the water, resting on ships, it leaves them only for the forecast."""
+    e = {j: schedule.every(settings, j) for j in HOPS}
     return {"marine": e["marine"]} if sea and want in ("auto", "ships") else e
 
 
@@ -86,7 +92,7 @@ class RoundsKeys:
         self.rd = self.rd_ours = None
         self.rd_busy, self.rd_new = 0, False
         if on:
-            self.rd_says = "Starting the rounds."
+            self.rd_says = "Starting with the schedule."
             for j in ("aprs", "ships"):
                 self.set_layer(j, True)
             self.rounds_tick()
@@ -109,14 +115,14 @@ class RoundsKeys:
         if self.rd_new and cur:                             # the dashboard was restarted in the middle of a round
             if cur[0] in STAY:
                 self.rd_ours = cur
-            elif cur[0] == "coast" and self.settings.get("rounds_rest") == "navtex" and hasattr(self, "co_rest"):
+            elif cur[0] == "coast" and hasattr(self, "co_rest") and (self.settings.get("rounds_rest") == "navtex" or self.rounds_timed(now, self.radios_there())):
                 self.rd_ours = cur
                 self.co_listen()
         self.rd_new = False
         if self.tx or self.wf.proc or cur and cur != self.rd_ours:
             self.rd = self.rd_ours = None
             self.rd_busy = now
-            self.rd_says = "The rounds wait: you are using the receiver. They go on when you stop it."
+            self.rd_says = "The schedule waits: you are using the receiver. It goes on when you stop."
             return False
         if now - self.rd_busy < FREE_S or not cur and now - self.rd_started < FREE_S:
             return False
@@ -126,30 +132,43 @@ class RoundsKeys:
                 **({"navtex": ("follow", navtex_hz(self.settings))} if hasattr(self, "co_rest") else {})}
         if ch:
             what["channel"] = "follow", ch["hz"]
-        can = {}
-        for j, (task, hz) in what.items():
-            r = radios.pick(task, radios.choice(self.settings, task), radios.receivers(there), hz, j if j in STAY and j != "marine" else None, self.settings.get("radio_others", True))[0]
+        can, others = {}, self.settings.get("radio_others", True)
+        for j, (task, hz) in what.items():                  # what a receiver here could do at all: to rest there
+            r = radios.pick(task, radios.choice(self.settings, task), radios.receivers(there), hz, j if j in STAY and j != "marine" else None, others)[0]
             if r:
                 can[j] = r
         if not self.rd:
             self.rd = Rounds({"marine": max((c.get("ts") or 0 for c in self.vhf_casts), default=0)})
         sea, want = self.state.get("base") == "marine", self.settings.get("rounds_rest", "auto")
-        was = self.rd.at
-        j = self.rd.next(now, resting(want, sea, can), hops(self.settings.get("rounds_every"), want, sea), can, cur is None and was is not None, self.rounds_heard)
+        was, rest = self.rd.at, resting(want, sea, can)
+        for j in (*HOPS, "navtex"):                         # the hops are for whoever the list says: a connected radio, perhaps
+            if j != rest and j in what:
+                r = schedule.doer(self.settings, j, there)[0]
+                can.pop(j, None)
+                if r in radios.SDR:
+                    can[j] = r
+        j = self.rd.next(now, rest, hops(self.settings, want, sea), can, cur is None and was is not None, self.rounds_heard, self.rounds_timed(now, there))
         if j is None:
-            self.rd_says = "The rounds wait for a receiver: none is plugged in." if not can else "Nothing to do for the rounds: choose something to rest on."
+            self.rd_says = "The schedule waits for a receiver: none is plugged in." if not can else "Nothing to do: choose something to rest on."
         elif j != was or cur is None:
             self.rounds_start(j, can[j], js8 if j == "js8" else ch, sea, now)
         return False
 
+    def rounds_timed(self, now, there):
+        """("navtex", end) while a station in range is on the air at its time, and a receiver here is the one for it."""
+        if schedule.doer(self.settings, "navtex", there)[0] not in radios.SDR:
+            return None
+        v = next((v for v in schedule.coming(self.settings, "navtex", now, self.home(), hours=1) if v["start"] <= now < v["end"] - 60), None)
+        return v and ("navtex", v["end"])
+
     def rounds_start(self, j, dev, tune, sea, now):
         self.rd_started = now
-        self.rd_says = f"Rounds: {'now' if self.rd.hop else 'resting on'} {SAYS[j]}, with the {radios.named(dev)}."
+        self.rd_says = f"Scheduled: {'now' if self.rd.hop else 'resting on'} {SAYS[j]}, with the {radios.named(dev)}."
         self.rd_ours = ("listen", tune["hz"] if j == "channel" else tune) if j in ("channel", "js8") else ("coast" if j == "navtex" else j, None)
 
         def done(ok, msg):
             if not ok:
-                self.rd_says = f"The rounds couldn't start {SAYS[j]}: {msg}"
+                self.rd_says = f"Couldn't start {SAYS[j]}: {msg}"
         if j == "channel":
             self.sdr_listen(tune["hz"], tune["mode"], tune.get("bw"), name=tune.get("name"), dev=dev)
         elif j == "js8":
@@ -171,23 +190,14 @@ class RoundsKeys:
 
     # ------------------------------------------------------------------ the choices
     def rounds_choices(self):
+        """Where it rests. How often it goes to the others is in the list of scheduled frequencies."""
         s = self.settings
         self.rounds_note = L("", "sm")
         self.rounds_rest_box = vbox(upright.Columns(L("Rests on", "body", wrap=False, hexpand=True), upright.SideList(toggle_group(RESTS, s.get("rounds_rest", "auto"), self.on_rounds_rest)),
                                                          spacing=14, phone_only=True, narrow=6),
                                     self.rounds_note, spacing=6)
-        box = self.rounds_hops_box = vbox(L("Hops to", "lb"), spacing=6)
-        every = {**EVERY, **s.get("rounds_every", {})}
-        for j, name in HOPS:
-            times = [(0, "Off"), (180, "3 h"), (360, "6 h"), (720, "12 h")] if j == "marine" else [(0, "Off"), (15, "15 min"), (30, "30 min"), (60, "1 h")]
-            box.append(upright.Columns(L(name, "body", wrap=False, hexpand=True),
-                                       toggle_group([(str(m), t) for m, t in times], str(every[j]), lambda m, j=j: m and self.on_rounds_every(j, int(m))), spacing=14, phone_only=True, narrow=6))
         self.rounds_words()
-        return vbox(self.rounds_rest_box, box, spacing=6)
-
-    def on_rounds_every(self, job, minutes):
-        self.settings.setdefault("rounds_every", {})[job] = minutes
-        self.save_settings()
+        return self.rounds_rest_box
 
     def on_rounds_rest(self, rest):
         if not rest:

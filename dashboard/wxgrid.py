@@ -19,7 +19,8 @@ from geo import km_apart
 FOLDER = f"{feeds.CACHE}/wxgrid"
 AIR = "https://api.open-meteo.com/v1/forecast"
 SEA = "https://marine-api.open-meteo.com/v1/marine"
-HOURS = 54
+HOURS = 54                      # with two days saved ahead
+DAYS = [(2, "2 days"), (3, "3 days"), (5, "5 days"), (7, "7 days")]     # all of MODELS reach that far, on land and at sea
 ROWS, COLS = 22, 25             # places in an area ...
 # near, far and close by: degrees tall and wide, update after (s); the models run every 6 hours
 SIZES = ((7.2, 10.0, 6 * 3600), (28.8, 40.0, 12 * 3600), (2.4, 3.6, 6 * 3600))
@@ -47,10 +48,10 @@ class Area:
     def covers(self, lat, lon):
         return self.lats[0] <= lat <= self.lats[-1] and self.lons[0] <= lon <= self.lons[-1]
 
-    def suits(self, lat, lon, size, model):
-        """Whether it still does for this place: of that size and model, not too old, and the place well inside."""
+    def suits(self, lat, lon, size, model, hours=0):
+        """Whether it still does for this place: of that size and model, long enough, not too old, and the place well inside."""
         tall, wide, max_age = SIZES[size]
-        return (self.size == size and self.model == model and time.time() - self.fetched < max_age
+        return (self.size == size and self.model == model and len(self.times) >= hours and time.time() - self.fetched < max_age
                 and abs(lat - self.lat) < tall * 0.3 and abs(lon - self.lon) < wide * 0.3)
 
     def at_time(self, field, t):
@@ -175,7 +176,7 @@ class Forecast(threading.Thread):
         out = []
         # close by comes on top of the near one, which reaches further
         for lat, lon, size in [x for x in ((*home, 0), self.route and (*self.route, 0), look and look[2] == 2 and (*look[:2], 0), look, (*home, 1)) if x]:
-            if any(a.suits(lat, lon, size, model) for a in self.areas):
+            if any(a.suits(lat, lon, size, model, self.hours) for a in self.areas):
                 continue
             step = (1, 4, 0.5)[size]
             key = (float(round(lat / step) * step), float(round(lon / step) * step), size, model)
@@ -204,6 +205,16 @@ class Forecast(threading.Thread):
         m = self.app.state.get("wx_model")
         return m if m in MODELS else "ca"
 
+    @property
+    def days(self):
+        """So many days are saved ahead, as chosen."""
+        d = getattr(self.app, "settings", {}).get("wx_days")
+        return d if d in dict(DAYS) else 2
+
+    @property
+    def hours(self):
+        return self.days * 24 + 6
+
     def show(self, pos, zoom=8):
         """The map now shows this place with the weather on (None: weather off)."""
         look = (*pos, 1 if zoom < 7 else 0 if zoom < 9.5 else 2) if pos else None
@@ -221,7 +232,7 @@ class Forecast(threading.Thread):
             self.pace(len(la))
             q = urllib.parse.urlencode({"latitude": ",".join(f"{v:.2f}" for v in la),
                                         "longitude": ",".join(f"{v:.2f}" for v in lo), "hourly": ",".join(hourly),
-                                        "forecast_hours": HOURS, "timeformat": "unixtime",
+                                        "forecast_hours": self.hours, "timeformat": "unixtime",
                                         "cell_selection": "nearest", **more}, safe=",")
             d = json.loads(feeds.http(f"{url}?{q}", timeout=40))
             d = d if isinstance(d, list) else [d]

@@ -18,6 +18,8 @@ radio, books. Made for touch, and made to work **without internet**.
 - **Any other radio:** a small program of its own can bring it to the Radio page, which then shows what that radio can do. This is new and has
   only been tried with a made-up radio, not with a real one that sends. If you allow it, that radio leaves its frequency at set times,
   fetches the marine forecast or NAVTEX, and comes back; it tells you before, and you can cancel.
+- **Scheduled frequencies:** one list of what is on the air at set times: forecasts, NAVTEX, APRS, ships and more. Dashboard recommends the radio
+  for each by what its antenna is made for, writes down what it hears, and moves the weather map with it when there is no internet.
 - **Trip:** GPS quality, tracks, dashcam, stops along the way: gas, diesel, propane to refill or exchange, food, places to sleep. Diesel and propane
   are marked in Canada and, as far as OpenStreetMap knows them, in the United States.
 - **A phone as the backup GPS** over Wi-Fi, for when the device's own receiver has nothing.

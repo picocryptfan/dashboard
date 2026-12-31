@@ -90,7 +90,7 @@ def test_program():
         chart = sea_decode.listing(d)[0]
         assert chart["kind"] == "fax" and chart["whole"], chart
         assert os.path.getsize(chart["path"] + ".png") > 1000 and os.path.exists(f"{d}/now.png"), os.listdir(d)
-        sea_decode.tidy(d, chart["at"] + 8 * 86400)
+        sea_decode.tidy(d, chart["at"] + 8 * 86400, 14)
         assert [m["kind"] for m in sea_decode.listing(d)] == ["navtex"]
 
 

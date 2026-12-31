@@ -46,6 +46,34 @@ def test_antennas():
     assert r is None and why == "156.800 MHz is outside the range set for the transceiver (Radios page).", why
 
 
+def test_antennas_by_name():
+    s = {"antennas": {"rtlsdr": {"kind": "ham"}, "cx1": {"kind": "own", "lo": 7, "hi": 7.3}, "rig": {"kind": "own", "lo": 9, "hi": 3}, "hackrf": {"kind": "gone"}}}
+    assert radios.reach(s, "rtlsdr") == [(136, 174), (400, 480)] and radios.reach(s, "hackrf") == [(1, 6000)], "one that was deleted keeps nothing away"
+    assert radios.antenna(s, "cx1") == ("own", [(7, 7.3)]) and radios.reach(s, "cx1", [(0.1, 60)]) == [(7, 7.3)]
+    assert radios.described(s) and not radios.described(s)
+    assert s["my_antennas"] == [{"id": "a1", "name": "7 to 7.3 MHz", "ranges": [[7, 7.3]]}] and radios.antenna(s, "cx1") == ("a1", [(7, 7.3)]) and radios.antenna(s, "rig") == ("all", None)
+    a = radios.keep_antenna(s, "Whip on the roof ", [(400, 480), (144, 148), (5, 5), (9, "x")])
+    s["antennas"]["rig"] = {"kind": a}
+    assert radios.antennas(s)[-1] == ("a2", "Whip on the roof", [(144, 148), (400, 480)]) and radios.reach(s, "rig", [(0.1, 60), (100, 180)]) == [(144, 148)]
+    assert radios.keep_antenna(s, "", [(144, 148)], a) == a and radios.antennas(s)[-1] == ("a2", "Antenna", [(144, 148)])
+    radios.drop_antenna(s, a)
+    assert radios.antenna(s, "rig") == ("all", None) and len(s["my_antennas"]) == 1 and radios.keep_antenna(s, "Wire", []) == "a2"
+
+
+def test_recommended():
+    try:
+        radios.connected["cx1"] = "Made-up"
+        s = {"antennas": {"rtlsdr": {"kind": "adsb"}, "cx1": {"kind": "marine"}, "hackrf": {"kind": "wide"}}}
+        assert radios.recommend(s, ["hackrf", "malachite", "cx1"], 161.75e6) == ("hackrf", "its antenna is made for this"), "a receiver first: the connected one may be needed for talking"
+        assert radios.recommend(s, ["malachite", "cx1"], 161.75e6) == ("cx1", "its antenna is made for this")
+        s["antennas"]["malachite"] = {"kind": "marine"}
+        assert radios.recommend(s, ["hackrf", "malachite", "cx1"], 161.75e6)[0] == "malachite", "the one made for just that"
+        assert radios.recommend({}, ["cx1", "malachite"], 161.75e6) == ("malachite", "a receiver, so the radio you talk with stays free")
+        assert radios.recommend({}, ["cx1"], 161.75e6) == ("cx1", "the only one here that can") and radios.recommend({}, [], 1) == (None, "")
+    finally:
+        radios.connected.clear()
+
+
 def test_settings():
     assert radios.choice({}, "listen") == "auto"
     old = {"sdr_device": "rtlsdr"}                          # the one choice there was before
@@ -68,8 +96,8 @@ def test_connected():
         both = {"cx1": None, "cx2": None}                       # the marine forecast needs the radio's sound
         radios.silent.add("cx1")
         assert radios.pick("marine", "auto", both, radios.MARINE_HZ) == ("cx2", None) and radios.pick("listen", "auto", both, VHF)[0] == "cx1"
-        assert radios.pick("marine", "cx1", both, radios.MARINE_HZ) == ("cx2", "The Big Rig 7 can't do this: the Little Ear takes over.")
-        assert radios.pick("marine", "auto", {"cx1": None}, radios.MARINE_HZ) == (None, "The Big Rig 7 doesn't give its sound to this device.")
+        assert radios.pick("marine", "cx1", both, radios.MARINE_HZ) == ("cx2", "Big Rig 7 can't do this: Little Ear takes over.")
+        assert radios.pick("marine", "auto", {"cx1": None}, radios.MARINE_HZ) == (None, "Big Rig 7 doesn't give its sound to this device.")
         assert radios.pick("marine", "auto", {**both, "rtlsdr": None}, radios.MARINE_HZ)[0] == "rtlsdr" and radios.receivers({**both, "rtlsdr": None}) == {"rtlsdr": None}
         radios.silent.clear()
         s = {"radios": {"listen": "cx2", "bands": "cx9", "look": "cx1"}, "antennas": {"cx1": {"kind": "hf"}}}
@@ -79,9 +107,9 @@ def test_connected():
         assert radios.pick("listen", "auto", {"cx1": None}, VHF) == ("cx1", None), "alone it does everything it can"
         assert radios.pick("bands", "auto", there, VHF)[0] == "rtlsdr", "its antenna is for shortwave"
         r, why = radios.pick("listen", "cx1", there, VHF)
-        assert r == "rtlsdr" and why == "The Big Rig 7 can't do this: the RTL-SDR takes over.", why
-        assert radios.pick("listen", "cx1", {}, VHF) == (None, "The Big Rig 7 isn't connected.")
-        assert radios.pick("listen", "cx1", {"cx1": there["cx1"]}, VHF)[1] == "156.800 MHz is outside the range set for the Big Rig 7 (Radios page)."
+        assert r == "rtlsdr" and why == "Big Rig 7 can't do this: the RTL-SDR takes over.", why
+        assert radios.pick("listen", "cx1", {}, VHF) == (None, "Big Rig 7 isn't connected.")
+        assert radios.pick("listen", "cx1", {"cx1": there["cx1"]}, VHF)[1] == "156.800 MHz is outside the range set for Big Rig 7 (Radios page)."
     finally:
         radios.connected.clear()
         radios.senders.clear()
@@ -152,14 +180,14 @@ def test_ask():
 def test_in_short():
     import cm_radios
     said = dict(cm_radios.in_short({"rounds_on": True, "tips": {"auto": True}}, {"rtlsdr": [(24, 1766)], "rig": [(0.1, 30)]}, False))
-    assert said["Rounds"] == "The RTL-SDR rests on APRS and looks for ships every 15 minutes and the marine forecast every 6 hours. When you use it, the rounds wait."
+    assert said["Receivers"] == "The RTL-SDR rests on APRS and looks for ships every 15 minutes and the marine forecast every 6 hours. When you use it, the schedule waits.", said
     assert "by itself, and come back" in said["Transceiver"] and "amateur band" in said["Transceiver"] and "0.1 to 30 MHz" in said["Transceiver"]
     said = dict(cm_radios.in_short({"rounds_on": True}, {"rig": None}, False))
-    assert "no receiver is connected" in said["Rounds"] and "plays the channels you tap" in said["Transceiver"] and "only suggests" in said["Transceiver"], said
+    assert "Receivers" not in said and "plays the channels you tap" in said["Transceiver"] and "only suggests" in said["Transceiver"], said
     said = dict(cm_radios.in_short({"rounds_on": True}, {"rtlsdr": None}, True))
-    assert said["Rounds"].startswith("The RTL-SDR rests on ships and looks for the marine forecast every 6 hours."), said
+    assert said["Receivers"].startswith("The RTL-SDR rests on ships and looks for the marine forecast every 6 hours."), said
     said = dict(cm_radios.in_short({"radios": {"listen": "ask"}}, {"rtlsdr": None, "rig": None}, False))
-    assert said["You are asked"] == "which radio to use when you tap a channel." and said["Rounds"].startswith("Off.")
+    assert said["You are asked"] == "which radio to use when you tap a channel." and said["Receivers"].startswith("They only do what you start.")
     assert ("Scheduled frequencies", "So it is.") in cm_radios.in_short({}, {"cx1": None}, False, ["So it is."])
     assert cm_radios.in_short({}, {}, False)[0][0] == "No radio is connected"
 

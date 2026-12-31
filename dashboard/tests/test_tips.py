@@ -6,6 +6,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 os.environ["TZ"] = "America/Toronto"
 time.tzset()
+import schedule  # noqa: E402
 import tips  # noqa: E402
 
 HERE = 43.64, -79.38
@@ -61,6 +62,7 @@ class Rig:
 class App(tips.TipsKeys):
     def __init__(self, **s):
         self.settings, self.state, self.rig, self.said, self.offers = {"tips": s}, {"base": "marine"}, Rig(), [], []
+        schedule.moved(self.settings)
         self.toast, self.offer = self.said.append, lambda text, key, go: self.offers.append((text, key, go))
         self.home, self.radios_there = lambda: HERE, lambda: {"rig": [(0, 30)], "rtlsdr": [(24, 1766)]}
 

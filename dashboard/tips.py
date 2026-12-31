@@ -8,6 +8,7 @@ from gi.repository import GLib
 
 import coast
 import radios
+import schedule
 import store
 from feeds import Online
 from geo import km_apart
@@ -76,14 +77,16 @@ class TipsKeys:
     tp_done, tp_trip, tp_soon = frozenset(), None, None
 
     def tip_kinds(self):
-        s = self.settings.get("tips") or {}
-        return [k for k, _n in KINDS if s.get(k, True) and (k not in NEEDS or shutil.which(NEEDS[k]))]
+        """Those that are on in the list of scheduled frequencies."""
+        return [k for k, _n in KINDS if schedule.every(self.settings, "voice" if k == "marine" else k) and (k not in NEEDS or shutil.which(NEEDS[k]))]
 
     def tips_next(self, now=None, hours=12):
         return fitting(coming(now or time.time(), self.home(), self.tip_kinds(), not Online.ok(), hours), self.radios_there())
 
     def tips_tick(self, now=None):
         rig, now = self.rig, now or time.time()
+        if rig.freq is not None and not self.settings.get("rig_seen"):
+            self.settings["rig_seen"] = True                # its lines stay in the list of scheduled frequencies while it is away
         if store.READONLY or rig.freq is None:
             self.tp_trip = self.tp_soon = None
             return True
